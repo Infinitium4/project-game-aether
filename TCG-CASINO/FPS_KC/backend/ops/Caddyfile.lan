@@ -1,0 +1,73 @@
+(game_files) {
+    # Administration stays restricted to the SSH tunnel, including after HTTPS migration.
+    @admin path /admin /admin/* /api/v2/admin /api/v2/admin/*
+    handle @admin {
+        respond 404
+    }
+    handle /api/* {
+        header Cache-Control "no-store"
+        reverse_proxy 127.0.0.1:3000 {
+            header_up -X-FPS-Local-Tunnel
+        }
+    }
+    handle /health/* {
+        reverse_proxy 127.0.0.1:3000 {
+            header_up -X-FPS-Local-Tunnel
+        }
+    }
+    handle {
+        root * /srv/fps-kc/current/frontend
+        try_files {path} /index.html
+        header Cache-Control "no-cache"
+        file_server
+    }
+}
+
+https://172.16.120.115 {
+    tls internal
+    header {
+        Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' wss://172.16.120.115; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; upgrade-insecure-requests"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "no-referrer"
+        Permissions-Policy "camera=(self), microphone=(), geolocation=(), payment=()"
+        Cross-Origin-Opener-Policy "same-origin"
+        Cross-Origin-Resource-Policy "same-origin"
+        -Server
+    }
+    import game_files
+}
+
+# Fixed destination: a forged Host must never control the redirect target.
+:80 {
+    redir https://172.16.120.115{uri} permanent
+}
+
+# Authenticated SSH forwarding only; unreachable from the LAN.
+http://:8080 {
+    bind 127.0.0.1
+    @admin_page path /admin /admin/*
+    handle @admin_page {
+        header Cache-Control "no-store"
+        header X-Robots-Tag "noindex, nofollow"
+        header Referrer-Policy "no-referrer"
+        header X-Content-Type-Options "nosniff"
+        header X-Frame-Options "DENY"
+        root * /srv/fps-kc/current/frontend
+        rewrite * /index.html
+        file_server
+    }
+    handle /api/* {
+        reverse_proxy 127.0.0.1:3000 {
+            header_up X-FPS-Local-Tunnel 1
+        }
+    }
+    handle /health/* {
+        reverse_proxy 127.0.0.1:3000
+    }
+    handle {
+        root * /srv/fps-kc/current/frontend
+        try_files {path} /index.html
+        file_server
+    }
+}

@@ -1,0 +1,13 @@
+# Administration du jeu
+
+Le bouton **Administration** du salon apparaît pour un compte dont le profil serveur porte `is_admin: true`. Chaque requête `/api/v2/control/*` revalide une session active et le rôle stocké en PostgreSQL. Ce drapeau du navigateur ne donne aucun droit. Les protections HTTPS, cookie HttpOnly, origine et CSRF des comptes s'appliquent aussi à ces routes. L'ancien `/admin` reste réservé au tunnel SSH.
+
+Le dashboard permet de rechercher les comptes (50 par page), créer des joueurs ou administrateurs, suspendre et réactiver un accès, modifier un pseudo, réinitialiser un mot de passe, révoquer les sessions, ajuster crédits/XP et attribuer une tenue du catalogue. Un administrateur ne peut pas retirer son propre accès. Les opérations concurrentes protègent le dernier administrateur actif. Suspension, changement de rôle ou de mot de passe révoquent les sessions et les connexions associées.
+
+Les créations et modifications de comptes et fermetures de salons demandent un `operation_id` UUID et un `reason` de 3 à 160 caractères. Rejouer une même opération ne double pas ses effets ; réutiliser son identifiant pour des paramètres différents échoue. Le journal conserve acteur, cible, motif, date et détails sans mot de passe ni jeton. Il expose les 100 opérations les plus récentes. Les ajustements sont atomiques, limités à ±10 000 crédits et ±6 000 XP par opération, avec soldes non négatifs.
+
+`POST /practice` accepte la configuration `CreateGameV2`. Le salon est privé, limité à son administrateur propriétaire, absent de la liste publique, et démarre seul sur demande avec une seconde de compte à rebours. Les quatre cartes et les trois modes sont disponibles. Aucun forfait ni chronomètre ne termine le test. Aucun résultat, statistique, crédit ou XP n'est enregistré. Les salons ordinaires exigent toujours deux joueurs dans des équipes opposées et un lancement manuel par l'hôte.
+
+`POST /practice/{match_id}` accepte `refill`, `respawn`, `teleport` (index 0–23), `skin` (catalogue, seulement durant le test), `invulnerable` ou `damage` (1–200). Seul le propriétaire administrateur peut les utiliser dans son test en cours. Quitter le laboratoire ferme le salon. Le dashboard peut également fermer un salon public et déconnecter ses joueurs.
+
+Pour provisionner un **nouveau** premier administrateur depuis la console de la VM, utiliser le binaire avec `bootstrap-admin IDENTIFIANT`, `DATABASE_URL` dans son environnement et le mot de passe sur l'entrée standard. Le mot de passe doit respecter la politique des comptes (12–128 caractères). Ne pas le passer en argument ni l'inscrire dans les journaux. La commande refuse un identifiant existant ; elle ne transforme aucun compte existant. Aucune route HTTP de bootstrap n'existe.

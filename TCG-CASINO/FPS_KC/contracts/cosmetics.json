@@ -1,0 +1,28 @@
+{
+  "season": "Première lumière",
+  "currency": "Crédits KC",
+  "xp_per_tier": 500,
+  "tiers": [
+    { "tier": 1, "coins": 100, "skin_id": null },
+    { "tier": 2, "coins": 75, "skin_id": null },
+    { "tier": 3, "coins": 0, "skin_id": "volt" },
+    { "tier": 4, "coins": 100, "skin_id": null },
+    { "tier": 5, "coins": 125, "skin_id": null },
+    { "tier": 6, "coins": 0, "skin_id": "bastion" },
+    { "tier": 7, "coins": 150, "skin_id": null },
+    { "tier": 8, "coins": 175, "skin_id": null },
+    { "tier": 9, "coins": 0, "skin_id": "ronin" },
+    { "tier": 10, "coins": 200, "skin_id": null },
+    { "tier": 11, "coins": 250, "skin_id": null },
+    { "tier": 12, "coins": 0, "skin_id": "solar" }
+  ],
+  "skins": [
+    { "id": "scout", "name": "Éclaireur", "description": "L'équipement des premiers jours. Léger, précis, prêt pour l'arène.", "rarity": "Standard", "color": "#4386b7", "accent": "#ffd052", "price": null, "shape": "scout" },
+    { "id": "volt", "name": "Volt", "description": "Visière électrique, antennes et bobines à haute tension.", "rarity": "Rare", "color": "#263350", "accent": "#52f6d4", "price": null, "shape": "volt" },
+    { "id": "bastion", "name": "Bastion", "description": "Une armure lourde aux épaulières blindées et au réacteur orange.", "rarity": "Épique", "color": "#687380", "accent": "#ff923e", "price": null, "shape": "bastion" },
+    { "id": "ronin", "name": "Ronin", "description": "Casque à cornes, plaques de samouraï et bannière écarlate.", "rarity": "Épique", "color": "#4e233d", "accent": "#ff546e", "price": null, "shape": "ronin" },
+    { "id": "solar", "name": "Hélios", "description": "Le gardien doré : couronne solaire, ailes mécaniques et cœur de lumière.", "rarity": "Légendaire", "color": "#ded5bc", "accent": "#ffd056", "price": null, "shape": "solar" },
+    { "id": "phantom", "name": "Spectre", "description": "Une capuche angulaire, un masque violet et une cape de l'ombre.", "rarity": "Rare", "color": "#302b50", "accent": "#c0a1ff", "price": 250, "shape": "phantom" },
+    { "id": "glacier", "name": "Glacier", "description": "Un explorateur cryogénique aux cristaux de glace et au sac pressurisé.", "rarity": "Épique", "color": "#b2d4e3", "accent": "#64e6ff", "price": 600, "shape": "glacier" }
+  ]
+}

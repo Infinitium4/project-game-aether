@@ -1,0 +1,1064 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fps.local/contracts/websocket.v2.schema.json",
+  "title": "FPS competitive modes WebSocket protocol v2",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/ClientMessage"
+    },
+    {
+      "$ref": "#/$defs/ServerMessage"
+    }
+  ],
+  "$defs": {
+    "Id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "SafeInteger": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "Vector3": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "x",
+        "y",
+        "z"
+      ],
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "z": {
+          "type": "number"
+        }
+      }
+    },
+    "Player": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "player_id",
+        "display_name",
+        "position",
+        "velocity",
+        "grounded",
+        "health",
+        "shield",
+        "ammo",
+        "last_processed_sequence"
+      ],
+      "properties": {
+        "player_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "display_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "position": {
+          "$ref": "#/$defs/Vector3"
+        },
+        "velocity": {
+          "$ref": "#/$defs/Vector3"
+        },
+        "grounded": {
+          "type": "boolean"
+        },
+        "health": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "shield": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 50
+        },
+        "ammo": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 30
+        },
+        "last_processed_sequence": {
+          "$ref": "#/$defs/SafeInteger"
+        }
+      }
+    },
+    "Snapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "match_id",
+        "tick",
+        "server_time_ms",
+        "players",
+        "game"
+      ],
+      "properties": {
+        "match_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "tick": {
+          "$ref": "#/$defs/SafeInteger"
+        },
+        "server_time_ms": {
+          "$ref": "#/$defs/SafeInteger"
+        },
+        "players": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Player"
+          }
+        },
+        "game": {
+          "$ref": "#/$defs/Game"
+        }
+      }
+    },
+    "Join": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol_version",
+        "type",
+        "match_id",
+        "display_name"
+      ],
+      "properties": {
+        "protocol_version": {
+          "const": 2
+        },
+        "type": {
+          "const": "join"
+        },
+        "match_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "display_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "team_id": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 255
+        }
+      }
+    },
+    "Input": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol_version",
+        "type",
+        "sequence",
+        "move_x",
+        "move_z",
+        "jump"
+      ],
+      "properties": {
+        "protocol_version": {
+          "const": 2
+        },
+        "type": {
+          "const": "input"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "move_x": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        },
+        "move_z": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        },
+        "jump": {
+          "type": "boolean"
+        }
+      }
+    },
+    "Leave": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol_version",
+        "type"
+      ],
+      "properties": {
+        "protocol_version": {
+          "const": 2
+        },
+        "type": {
+          "const": "leave"
+        }
+      }
+    },
+    "Ping": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol_version",
+        "type",
+        "nonce"
+      ],
+      "properties": {
+        "protocol_version": {
+          "const": 2
+        },
+        "type": {
+          "const": "ping"
+        },
+        "nonce": {
+          "$ref": "#/$defs/SafeInteger"
+        }
+      }
+    },
+    "ClientMessage": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/Join"
+        },
+        {
+          "$ref": "#/$defs/Input"
+        },
+        {
+          "$ref": "#/$defs/Leave"
+        },
+        {
+          "$ref": "#/$defs/Ping"
+        },
+        {
+          "$ref": "#/$defs/Fire"
+        },
+        {
+          "$ref": "#/$defs/Reload"
+        },
+        {
+          "$ref": "#/$defs/Authenticate"
+        },
+        {
+          "$ref": "#/$defs/StartMatch"
+        }
+      ]
+    },
+    "Hello": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol_version",
+        "type",
+        "player_id",
+        "identity",
+        "max_message_bytes",
+        "max_messages_per_second"
+      ],
+      "properties": {
+        "protocol_version": {
+          "const": 2
+        },
+        "type": {
+          "const": "hello"
+        },
+        "player_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "identity": {
+          "const": "temporary"
+        },
+        "max_message_bytes": {
+          "const": 2048
+        },
+        "max_messages_per_second": {
+          "const": 120
+        }
+      }
+    },
+    "Joined": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol_version",
+        "type",
+        "player_id",
+        "tick_hz",
+        "snapshot_hz",
+        "snapshot"
+      ],
+      "properties": {
+        "protocol_version": {
+          "const": 2
+        },
+        "type": {
+          "const": "joined"
+        },
+        "player_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "tick_hz": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 128
+        },
+        "snapshot_hz": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60
+        },
+        "snapshot": {
+          "$ref": "#/$defs/Snapshot"
+        }
+      }
+    },
+    "SnapshotMessage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol_version",
+        "type",
+        "snapshot"
+      ],
+      "properties": {
+        "protocol_version": {
+          "const": 2
+        },
+        "type": {
+          "const": "snapshot"
+        },
+        "snapshot": {
+          "$ref": "#/$defs/Snapshot"
+        }
+      }
+    },
+    "Left": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol_version",
+        "type",
+        "match_id"
+      ],
+      "properties": {
+        "protocol_version": {
+          "const": 2
+        },
+        "type": {
+          "const": "left"
+        },
+        "match_id": {
+          "$ref": "#/$defs/Id"
+        }
+      }
+    },
+    "Pong": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol_version",
+        "type",
+        "nonce"
+      ],
+      "properties": {
+        "protocol_version": {
+          "const": 2
+        },
+        "type": {
+          "const": "pong"
+        },
+        "nonce": {
+          "$ref": "#/$defs/SafeInteger"
+        }
+      }
+    },
+    "Error": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol_version",
+        "type",
+        "error"
+      ],
+      "properties": {
+        "protocol_version": {
+          "const": 2
+        },
+        "type": {
+          "const": "error"
+        },
+        "error": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "code",
+            "message"
+          ],
+          "properties": {
+            "code": {
+              "enum": [
+                "invalid_message",
+                "unsupported_version",
+                "invalid_name",
+                "not_found",
+                "match_full",
+                "already_joined",
+                "not_joined",
+                "invalid_sequence",
+                "rate_limited",
+                "shutting_down",
+                "invalid_team",
+                "team_full",
+                "match_locked",
+                "not_running",
+                "player_eliminated",
+                "invalid_shot",
+                "cooldown",
+                "no_ammo",
+                "reloading",
+                "unauthorized",
+                "already_authenticated",
+                "https_required",
+                "auth_unavailable",
+                "auth_busy",
+                "database_unavailable",
+                "account_already_joined",
+                "not_host",
+                "not_enough_players",
+                "admin_required"
+              ]
+            },
+            "message": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "ServerMessage": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/Hello"
+        },
+        {
+          "$ref": "#/$defs/Joined"
+        },
+        {
+          "$ref": "#/$defs/SnapshotMessage"
+        },
+        {
+          "$ref": "#/$defs/Left"
+        },
+        {
+          "$ref": "#/$defs/Pong"
+        },
+        {
+          "$ref": "#/$defs/Error"
+        },
+        {
+          "$ref": "#/$defs/Authenticated"
+        }
+      ]
+    },
+    "Direction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "x",
+        "y",
+        "z"
+      ],
+      "properties": {
+        "x": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        },
+        "y": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        },
+        "z": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        }
+      }
+    },
+    "Fire": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol_version",
+        "type",
+        "shot_sequence",
+        "direction"
+      ],
+      "properties": {
+        "protocol_version": {
+          "const": 2
+        },
+        "type": {
+          "const": "fire"
+        },
+        "shot_sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "direction": {
+          "$ref": "#/$defs/Direction"
+        },
+        "weapon": {
+          "enum": [
+            "pistol",
+            "ak",
+            "shotgun",
+            "sniper"
+          ]
+        },
+        "rarity": {
+          "enum": [
+            "common",
+            "rare",
+            "ultra_rare",
+            "epic",
+            "legendary"
+          ]
+        }
+      }
+    },
+    "StartMatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol_version",
+        "type"
+      ],
+      "properties": {
+        "protocol_version": {
+          "const": 2
+        },
+        "type": {
+          "const": "start_match"
+        }
+      }
+    },
+    "Reload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol_version",
+        "type"
+      ],
+      "properties": {
+        "protocol_version": {
+          "const": 2
+        },
+        "type": {
+          "const": "reload"
+        }
+      }
+    },
+    "Authenticate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol_version",
+        "type",
+        "ticket"
+      ],
+      "properties": {
+        "protocol_version": {
+          "const": 2
+        },
+        "type": {
+          "const": "authenticate"
+        },
+        "ticket": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "Authenticated": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol_version",
+        "type",
+        "player_id",
+        "user_id",
+        "display_name"
+      ],
+      "properties": {
+        "protocol_version": {
+          "const": 2
+        },
+        "type": {
+          "const": "authenticated"
+        },
+        "player_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "user_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "display_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24
+        }
+      }
+    },
+    "Team": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "team_id",
+        "color",
+        "score",
+        "player_ids",
+        "alive_count"
+      ],
+      "properties": {
+        "team_id": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 255
+        },
+        "color": {
+          "enum": [
+            "red",
+            "blue",
+            null
+          ]
+        },
+        "score": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "player_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
+        },
+        "alive_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        }
+      }
+    },
+    "Roster": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "player_id",
+        "skin_id",
+        "team_id",
+        "kills",
+        "deaths",
+        "connected",
+        "alive",
+        "respawn_at_ms",
+        "reload_ends_at_ms",
+        "last_processed_shot_sequence"
+      ],
+      "properties": {
+        "player_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "skin_id": {
+          "enum": [
+            "scout",
+            "volt",
+            "bastion",
+            "ronin",
+            "solar",
+            "phantom",
+            "glacier"
+          ]
+        },
+        "team_id": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 255
+        },
+        "kills": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "deaths": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "connected": {
+          "type": "boolean"
+        },
+        "alive": {
+          "type": "boolean"
+        },
+        "respawn_at_ms": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SafeInteger"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reload_ends_at_ms": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SafeInteger"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "last_processed_shot_sequence": {
+          "$ref": "#/$defs/SafeInteger"
+        }
+      }
+    },
+    "Flag": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "team_id",
+        "status",
+        "position",
+        "carrier_id",
+        "return_at_ms"
+      ],
+      "properties": {
+        "team_id": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2
+        },
+        "status": {
+          "enum": [
+            "at_base",
+            "carried",
+            "dropped"
+          ]
+        },
+        "position": {
+          "$ref": "#/$defs/Vector3"
+        },
+        "carrier_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "return_at_ms": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SafeInteger"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "Zone": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "center",
+        "radius",
+        "damage_per_second"
+      ],
+      "properties": {
+        "center": {
+          "$ref": "#/$defs/Vector3"
+        },
+        "radius": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 200
+        },
+        "damage_per_second": {
+          "const": 10
+        }
+      }
+    },
+    "Result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "winner_team_id",
+        "reason"
+      ],
+      "properties": {
+        "winner_team_id": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 255
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reason": {
+          "enum": [
+            "score_limit",
+            "time_limit",
+            "forfeit",
+            "last_team_standing",
+            "mutual_elimination"
+          ]
+        }
+      }
+    },
+    "Shot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "shooter_id",
+        "shot_sequence",
+        "tick",
+        "origin",
+        "direction",
+        "hit_player_id",
+        "applied_damage"
+      ],
+      "properties": {
+        "shooter_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "shot_sequence": {
+          "$ref": "#/$defs/SafeInteger"
+        },
+        "tick": {
+          "$ref": "#/$defs/SafeInteger"
+        },
+        "origin": {
+          "$ref": "#/$defs/Vector3"
+        },
+        "direction": {
+          "$ref": "#/$defs/Direction"
+        },
+        "hit_player_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "applied_damage": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        }
+      }
+    },
+    "Game": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "squad_size",
+        "map_id",
+        "host_player_id",
+        "team_count",
+        "phase",
+        "countdown_ends_at_ms",
+        "started_at_ms",
+        "ends_at_ms",
+        "score_limit",
+        "teams",
+        "roster",
+        "flags",
+        "zone",
+        "result",
+        "recent_shots",
+        "practice",
+        "invulnerable"
+      ],
+      "properties": {
+        "mode": {
+          "enum": [
+            "capture_the_flag",
+            "red_vs_blue",
+            "battle_royale",
+            "deathmatch"
+          ]
+        },
+        "squad_size": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4
+        },
+        "map_id": {
+          "anyOf": [
+            {
+              "enum": [
+                "epsi-nantes",
+                "nantes-chateau",
+                "depot",
+                "range"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "host_player_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "team_count": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 255
+        },
+        "phase": {
+          "enum": [
+            "waiting",
+            "countdown",
+            "running",
+            "finished"
+          ]
+        },
+        "countdown_ends_at_ms": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SafeInteger"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "started_at_ms": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SafeInteger"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ends_at_ms": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SafeInteger"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "score_limit": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 65535
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "teams": {
+          "type": "array",
+          "maxItems": 255,
+          "items": {
+            "$ref": "#/$defs/Team"
+          }
+        },
+        "roster": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Roster"
+          }
+        },
+        "flags": {
+          "type": "array",
+          "maxItems": 2,
+          "items": {
+            "$ref": "#/$defs/Flag"
+          }
+        },
+        "zone": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Zone"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "result": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Result"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "recent_shots": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/$defs/Shot"
+          }
+        },
+        "practice": {
+          "type": "boolean"
+        },
+        "invulnerable": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,27 @@
+name: Deploy VM
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: fps-kc-vm-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.repository == 'PignoufCoco/FPS_KC' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, linux, x64, fps-kc-deploy]
+    timeout-minutes: 20
+    steps:
+      - name: Pull, build changed components and publish
+        shell: sh
+        run: /bin/sh /usr/local/libexec/fps-kc-update-game
+      - name: Show deployed release
+        shell: sh
+        run: |
+          readlink -f /srv/fps-kc/current
+          curl --fail --silent --show-error --cacert /etc/fps-kc/lan-root.crt https://172.16.120.115/health/ready

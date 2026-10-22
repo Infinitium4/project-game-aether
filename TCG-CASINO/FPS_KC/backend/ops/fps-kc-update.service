@@ -1,0 +1,14 @@
+[Unit]
+Description=Build and deploy the latest FPS KC main branch
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=ckeenan
+Group=ckeenan
+WorkingDirectory=/home/ckeenan/FPS_KC
+Environment=GIT_TERMINAL_PROMPT=0
+ExecStart=/bin/sh /usr/local/libexec/fps-kc-update-game
+TimeoutStartSec=20min
+PrivateTmp=true

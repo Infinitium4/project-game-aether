@@ -1,0 +1,23 @@
+[Unit]
+Description=FPS KC authoritative game server
+After=network.target postgresql.service
+
+[Service]
+Type=simple
+User=fps-kc
+Group=fps-kc
+WorkingDirectory=/srv/fps-kc/current
+EnvironmentFile=/etc/fps-kc/backend.env
+EnvironmentFile=-/etc/fps-kc/database.env
+ExecStart=/srv/fps-kc/current/fps-backend
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=25
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=multi-user.target

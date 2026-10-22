@@ -1,0 +1,4 @@
+# Optional tooling for scripts/check_contracts.py; not needed to build/run Rust.
+openapi-spec-validator>=0.9,<0.10
+PyYAML>=6,<7
+jsonschema>=4,<5

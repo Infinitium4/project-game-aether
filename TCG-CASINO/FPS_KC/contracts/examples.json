@@ -1,0 +1,12 @@
+[
+  {"protocol_version":1,"type":"hello","player_id":"00000000-0000-4000-8000-000000000001","identity":"temporary","max_message_bytes":2048,"max_messages_per_second":120},
+  {"protocol_version":1,"type":"join","match_id":"00000000-0000-4000-8000-000000000002","display_name":"Pilote"},
+  {"protocol_version":1,"type":"joined","player_id":"00000000-0000-4000-8000-000000000001","tick_hz":60,"snapshot_hz":20,"snapshot":{"match_id":"00000000-0000-4000-8000-000000000002","tick":0,"server_time_ms":0,"players":[{"player_id":"00000000-0000-4000-8000-000000000001","display_name":"Pilote","position":{"x":0,"y":0,"z":0},"velocity":{"x":0,"y":0,"z":0},"grounded":true,"health":100,"shield":50,"ammo":30,"last_processed_sequence":0}]}},
+  {"protocol_version":1,"type":"input","sequence":1,"move_x":1,"move_z":0,"jump":true},
+  {"protocol_version":1,"type":"snapshot","snapshot":{"match_id":"00000000-0000-4000-8000-000000000002","tick":3,"server_time_ms":50,"players":[{"player_id":"00000000-0000-4000-8000-000000000001","display_name":"Pilote","position":{"x":0.3,"y":0.36,"z":0},"velocity":{"x":6,"y":7,"z":0},"grounded":false,"health":100,"shield":50,"ammo":30,"last_processed_sequence":1}]}},
+  {"protocol_version":1,"type":"ping","nonce":42},
+  {"protocol_version":1,"type":"pong","nonce":42},
+  {"protocol_version":1,"type":"error","error":{"code":"invalid_sequence","message":"Sequence must increase"}},
+  {"protocol_version":1,"type":"leave"},
+  {"protocol_version":1,"type":"left","match_id":"00000000-0000-4000-8000-000000000002"}
+]
