@@ -54,7 +54,7 @@
       "then": {
         "properties": {
           "triangles": {
-            "maximum": 15000
+            "maximum": 45000
           },
           "materials": {
             "maximum": 4
