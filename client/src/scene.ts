@@ -65,14 +65,12 @@ export async function createIslandScene(host: HTMLElement, file: File | undefine
         return;
       }
       island.addAllToScene();
-      if (file) {
-        const bounds = scene.getWorldExtends(mesh => island.meshes.includes(mesh));
-        camera.setTarget(bounds.max.add(bounds.min).scale(0.5));
-        const size = Math.max(0.1, bounds.max.subtract(bounds.min).length());
-        camera.lowerRadiusLimit = size / 10;
-        camera.upperRadiusLimit = size * 5;
-        camera.radius = size * 1.5;
-      }
+      const bounds = scene.getWorldExtends(mesh => island.meshes.includes(mesh));
+      camera.setTarget(bounds.max.add(bounds.min).scale(0.5));
+      const size = Math.max(0.1, bounds.max.subtract(bounds.min).length());
+      camera.lowerRadiusLimit = size / 10;
+      camera.upperRadiusLimit = size * 5;
+      camera.radius = size * 1.5;
       previewMeshes.forEach(mesh => mesh.dispose(false, true));
     }
     void loadIsland().catch(error => {
