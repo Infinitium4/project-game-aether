@@ -4,8 +4,11 @@ import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
 
 const assetRoot = fileURLToPath(new URL("../assets/", import.meta.url));
-const families = ["islands", "buildings", "characters", "decor", "props"];
-const filename = /^[a-z0-9]+(?:-[a-z0-9]+)*\.glb$/;
+const families = ["islands", "buildings", "characters", "decor", "props", "ui"];
+function isAsset(family: string, name: string) {
+  const pattern = family === "ui" ? /^[a-z0-9]+(?:-[a-z0-9]+)*\.png$/ : /^[a-z0-9]+(?:-[a-z0-9]+)*\.glb$/;
+  return pattern.test(name);
+}
 
 function gameAssets(): Plugin {
   return {
@@ -14,7 +17,7 @@ function gameAssets(): Plugin {
       server.middlewares.use("/assets", (request, response, next) => {
         if (request.method !== "GET" && request.method !== "HEAD") return next();
         const [, family, name, extra] = request.url?.split("?")[0].split("/") ?? [];
-        if (extra !== undefined || !families.includes(family) || !filename.test(name)) return next();
+        if (extra !== undefined || !families.includes(family) || !isAsset(family, name)) return next();
         const path = join(assetRoot, family, name);
         const info = statSync(path, { throwIfNoEntry: false });
         if (!info?.isFile()) {
@@ -22,7 +25,7 @@ function gameAssets(): Plugin {
           response.end();
           return;
         }
-        response.setHeader("Content-Type", "model/gltf-binary");
+        response.setHeader("Content-Type", family === "ui" ? "image/png" : "model/gltf-binary");
         response.setHeader("Content-Length", info.size);
         if (request.method === "HEAD") { response.end(); return; }
         const file = createReadStream(path);
@@ -36,9 +39,9 @@ function gameAssets(): Plugin {
         const directory = join(assetRoot, family);
         if (!existsSync(directory)) continue;
         for (const entry of readdirSync(directory, { withFileTypes: true })) {
-          if (!entry.isFile() || !filename.test(entry.name)) continue;
+          if (!entry.isFile() || !isAsset(family, entry.name)) continue;
           const source = readFileSync(join(directory, entry.name));
-          if (source.toString("ascii", 0, 4) !== "glTF") this.error("GLB invalide ou pointeur Git LFS : " + entry.name);
+          if (family !== "ui" && source.toString("ascii", 0, 4) !== "glTF") this.error("GLB invalide ou pointeur Git LFS : " + entry.name);
           this.emitFile({ type: "asset", fileName: "assets/" + family + "/" + entry.name, source });
         }
       }

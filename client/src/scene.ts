@@ -14,14 +14,19 @@ import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { CreateCylinder } from "@babylonjs/core/Meshes/Builders/cylinderBuilder";
 import { Scene } from "@babylonjs/core/scene";
 
-export async function createIslandScene(host: HTMLElement, file: File | undefined, report: (s: string) => void, signal: AbortSignal, onConstruction: (value: Construction) => void) {
-  let canvas = document.createElement("canvas");
+export async function createIslandScene(host: HTMLElement, file: File | undefined, report: (s: string) => void, signal: AbortSignal, onConstruction: (value: Construction) => void, inspect: (slotId: string) => void) {
+  const makeCanvas = () => {
+    const surface = document.createElement("canvas");
+    surface.setAttribute("aria-label", "Vue 3D de l’archipel");
+    return surface;
+  };
+  let canvas = makeCanvas();
   host.replaceChildren(canvas);
   let engine: WebGPUEngine | Engine | undefined;
   if (await WebGPUEngine.IsSupportedAsync) {
     const gpu = new WebGPUEngine(canvas);
     try { await gpu.initAsync(); engine = gpu; }
-    catch { gpu.dispose(); canvas = document.createElement("canvas"); if (!signal.aborted) host.replaceChildren(canvas); }
+    catch { gpu.dispose(); canvas = makeCanvas(); if (!signal.aborted) host.replaceChildren(canvas); }
   }
   if (signal.aborted) { engine?.dispose(); return; }
   if (!engine) {
@@ -92,7 +97,7 @@ export async function createIslandScene(host: HTMLElement, file: File | undefine
         shadows.removeShadowCaster(mesh, false);
         mesh.dispose(false, true);
       }
-      if (!file) startConstruction(island, scene, shadows, signal, onConstruction);
+      if (!file) startConstruction(island, scene, shadows, signal, onConstruction, inspect);
       for (const mesh of island.meshes) {
         if (!mesh.getTotalVertices()) continue;
         mesh.receiveShadows = true;
@@ -104,7 +109,8 @@ export async function createIslandScene(host: HTMLElement, file: File | undefine
     });
 
     const resize = () => engine.resize();
-    window.addEventListener("resize", resize);
+    const observer = new ResizeObserver(resize);
+    observer.observe(host);
     const metrics = new SceneInstrumentation(scene);
     let last = 0;
     engine.runRenderLoop(() => {
@@ -115,7 +121,7 @@ export async function createIslandScene(host: HTMLElement, file: File | undefine
     });
     signal.addEventListener("abort", () => {
       metrics.dispose();
-      window.removeEventListener("resize", resize);
+      observer.disconnect();
       engine.dispose();
     }, {once:true});
   } catch (error) {
