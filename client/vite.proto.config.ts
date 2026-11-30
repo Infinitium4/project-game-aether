@@ -43,6 +43,16 @@ function protoAssets(): Plugin {
       else server.config.logger.warn("  Assets du prototype introuvables : art/exports/ile-a-travail/ile-a-texturee.glb");
       server.middlewares.use("/proto-assets", (req, res) => {
         const rel = decodeURIComponent((req.url ?? "").split("?")[0]);
+        if (rel === "/__decor.json") {
+          // Liste des îles de décor livrées dans art/exports/decor/.
+          const dir = root ? path.join(root, "decor") : "";
+          const files = dir && fs.existsSync(dir)
+            ? fs.readdirSync(dir).filter(f => f.endsWith(".glb") && isRealGlb(path.join(dir, f))).sort().map(f => `decor/${f}`)
+            : [];
+          res.setHeader("Content-Type", "application/json");
+          res.end(JSON.stringify(files));
+          return;
+        }
         const file = root ? path.resolve(root, "." + rel) : "";
         if (!root || !file.startsWith(root + path.sep) || !file.endsWith(".glb") || !isRealGlb(file)) {
           res.statusCode = 404;

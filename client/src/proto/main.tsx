@@ -2,7 +2,21 @@ import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { BUILDINGS } from "./catalog";
 import { createBuildScene, type ProtoController } from "./buildScene";
+import { Logger } from "@babylonjs/core/Misc/logger";
 import "./proto.css";
+
+/** Erreurs d'affichage (shaders, chargements) recopiées à l'écran pour pouvoir les signaler. */
+const renderErrors: string[] = [];
+const errorListeners = new Set<() => void>();
+function pushError(text: string) {
+  if (renderErrors.includes(text) || renderErrors.length > 6) return;
+  renderErrors.push(text);
+  errorListeners.forEach(l => l());
+}
+Logger.OnNewCacheEntry = entry => {
+  if (/error/i.test(entry) && !/BJS - \[[^\]]*\]: (Babylon|WebGL)/.test(entry)) pushError(entry.replace(/<[^>]+>/g, "").slice(0, 300));
+};
+window.addEventListener("error", e => pushError(String(e.message).slice(0, 300)));
 
 function Prototype() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -13,6 +27,12 @@ function Prototype() {
   const [selected, setSelected] = useState<string>();
   const [count, setCount] = useState({ placed: 0, total: 0 });
   const [villagers, setVillagers] = useState(0);
+  const [, refresh] = useState(0);
+  useEffect(() => {
+    const l = () => refresh(n => n + 1);
+    errorListeners.add(l);
+    return () => { errorListeners.delete(l); };
+  }, []);
 
   useEffect(() => {
     const abort = new AbortController();
@@ -35,6 +55,7 @@ function Prototype() {
         <h1>Aether · prototype de construction</h1>
         <p>{error ? "" : status}</p>
         {error && <p role="alert" className="error">{error}</p>}
+        {renderErrors.map(e => <p key={e} className="error small">{e}</p>)}
         <p className="help">Clic gauche glissé : tourner · Clic droit glissé : déplacer · Molette : zoom</p>
       </header>
       <nav className="menu" aria-label="Bâtiments">

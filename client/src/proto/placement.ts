@@ -22,12 +22,25 @@ export class Placement {
     return this.slots.some(s => s.id === slotId) && !this.occupied.has(slotId);
   }
 
-  /** L'emplacement libre le plus proche du point visé, ou undefined s'il est trop loin. */
-  nearestFreeSlot(x: number, z: number): Slot | undefined {
+  /** Vrai si un bâtiment de ce rayon (m) tient sur cet emplacement. */
+  fits(slot: Slot, need: number) {
+    return slot.radius >= need;
+  }
+
+  /** Vrai si au moins un emplacement de l'île (libre ou non) est assez grand pour ce rayon. */
+  anySlotFits(need: number) {
+    return this.slots.some(s => this.fits(s, need));
+  }
+
+  /**
+   * L'emplacement libre le plus proche du point visé et assez grand pour le bâtiment
+   * (need = rayon nécessaire en m, 0 = n'importe lequel), ou undefined s'il est trop loin.
+   */
+  nearestFreeSlot(x: number, z: number, need = 0): Slot | undefined {
     let best: Slot | undefined;
     let bestDistance = Infinity;
     for (const slot of this.slots) {
-      if (this.occupied.has(slot.id)) continue;
+      if (this.occupied.has(slot.id) || !this.fits(slot, need)) continue;
       const d = Math.hypot(slot.x - x, slot.z - z);
       if (d <= slot.radius * this.snapFactor && d < bestDistance) {
         best = slot;

@@ -14,3 +14,5 @@ html, body, #root { margin: 0; height: 100%; overflow: hidden; background: #1226
 .menu button:disabled { opacity: .45; cursor: default; }
 .menu button.secondary { --accent: #9aa7ad; min-width: 0; }
 .menu .count { padding: 0 6px; font-size: 13px; opacity: .8; }
+.hud .error.small { font-size: 11px; font-family: ui-monospace, monospace; white-space: pre-wrap; }
+.hud { pointer-events: auto; max-height: 60vh; overflow: auto; }

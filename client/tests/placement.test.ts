@@ -46,3 +46,20 @@ test("emplacement inconnu refusé", () => {
   const p = new Placement(slots);
   assert.equal(p.place("BUILD_99", "maison"), false);
 });
+
+test("un grand bâtiment ne va que sur un grand emplacement", () => {
+  const p = new Placement([
+    { id: "PETIT", x: 0, z: 0, radius: 5.6 },
+    { id: "GRAND", x: 30, z: 0, radius: 12 },
+  ]);
+  assert.equal(p.nearestFreeSlot(1, 0, 10), undefined); // le petit, sous le curseur, ne suffit pas
+  assert.equal(p.nearestFreeSlot(28, 0, 10)?.id, "GRAND");
+  assert.equal(p.nearestFreeSlot(1, 0, 5)?.id, "PETIT"); // une maison va sur le petit
+  assert.equal(p.anySlotFits(10), true);
+  assert.equal(p.anySlotFits(20), false);
+});
+
+test("un petit bâtiment peut aussi aller sur un grand emplacement", () => {
+  const p = new Placement([{ id: "GRAND", x: 0, z: 0, radius: 12 }]);
+  assert.equal(p.nearestFreeSlot(3, 3, 5)?.id, "GRAND");
+});
