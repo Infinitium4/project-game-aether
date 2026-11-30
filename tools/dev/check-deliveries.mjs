@@ -4,6 +4,15 @@ import { basename, dirname, extname, join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { validate } from "./validate-assets.mjs";
 
+export function hasCharacterRig(model) {
+  const skins = model.skins ?? [];
+  const joints = new Set((model.nodes ?? []).filter(node => node.mesh !== undefined && node.skin !== undefined)
+    .flatMap(node => skins[node.skin]?.joints ?? []));
+  return ["idle", "walk"].every(name => (model.animations ?? []).some(clip =>
+    clip.name === name && clip.channels.some(channel => joints.has(channel.target.node) &&
+      ["translation", "rotation", "scale"].includes(channel.target.path))));
+}
+
 export async function inspectGlb(bytes, manifest) {
   const report = await validator.validateBytes(bytes, {
     format: "glb",
@@ -12,6 +21,11 @@ export async function inspectGlb(bytes, manifest) {
   if (report.issues.numErrors) {
     throw new Error(report.issues.messages.filter(issue => issue.severity === 0)
       .map(issue => issue.code + " " + issue.pointer + " " + issue.message).join("\n"));
+  }
+  if (manifest.family === "characters") {
+    const view = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const model = JSON.parse(view.subarray(20, 20 + view.readUInt32LE(12)).toString("utf8"));
+    if (!hasCharacterRig(model)) throw new Error("Un personnage doit avoir un maillage skinne et les clips idle et walk.");
   }
   const { totalTriangleCount, materialCount } = report.info;
   if (totalTriangleCount !== manifest.triangles || materialCount !== manifest.materials) {

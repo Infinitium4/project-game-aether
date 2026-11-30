@@ -26,3 +26,6 @@ test("détecte une déclaration de triangles erronée", () =>
   assert.rejects(inspectGlb(triangle(), {triangles:2, materials:1}), /manifeste/));
 test("détecte un GLB tronqué", () =>
   assert.rejects(inspectGlb(triangle().subarray(0,100), {triangles:1, materials:1})));
+
+test("character delivery requires an animated rig", () =>
+  assert.rejects(inspectGlb(triangle(), {family:"characters",triangles:1,materials:1}), /idle et walk/));
