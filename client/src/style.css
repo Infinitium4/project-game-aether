@@ -1,0 +1,7 @@
+* { box-sizing: border-box; }
+body { margin: 0; background: #122631; color: #f3f3df; font-family: system-ui, sans-serif; }
+main { display: grid; grid-template-rows: auto auto 1fr; min-height: 100dvh; }
+header { padding: 1rem clamp(1rem, 4vw, 3rem); }
+h1 { margin: 0; font-family: Georgia, serif; }
+p { margin: .45rem 0; }
+canvas { grid-row: 3; display: block; width: 100%; height: max(65dvh, 20rem); touch-action: none; }
