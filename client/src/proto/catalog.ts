@@ -16,7 +16,7 @@ export const BUILDINGS: BuildingType[] = [
   { id: "hotel-de-ville", label: "Hôtel de ville", file: "batiments/hotel-de-ville.glb", siteFile: "batiments/hotel-de-ville-chantier.glb", color: "#e8d9a8" },
 ];
 
-export const VILLAGER_FILE = "personnages/villageois-base.glb";
+export const VILLAGER_FILE = "personnages/villageois-base-jeu.glb";
 /** Villageois présents au départ, puis ajoutés à chaque maison terminée (jusqu'au maximum). */
 export const VILLAGERS = { start: 10, perHouse: 2, max: 26 };
 export const ISLAND_FILE = "ile-a-travail/ile-a-texturee.glb";

@@ -1,5 +1,7 @@
 // Villageois qui se promènent sur l'île : marche, pauses, visites des bâtiments.
-// Le modèle n'a pas encore de squelette : la marche est simulée (rebond, balancement).
+// Le modèle animé joue « walk » en marchant et « idle » à l'arrêt. Sans clips, la marche est
+// simulée (rebond, balancement).
+import type { AnimationGroup } from "@babylonjs/core/Animations/animationGroup";
 import type { AssetContainer } from "@babylonjs/core/assetContainer";
 import { LoadAssetContainerAsync } from "@babylonjs/core/Loading/sceneLoader";
 import type { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
@@ -21,8 +23,10 @@ export interface CrowdOptions {
   roamRadius: number;
   /** Lieux à visiter (emplacements de construction, place). */
   pointsOfInterest: () => Vector3[];
-  /** Bâtiments à contourner. */
+  /** Bâtiments posés (pour s'arrêter à côté d'eux). */
   obstacles: () => Circle[];
+  /** Tout ce qui bloque le passage : murs des bâtiments, arbres, cristaux. */
+  blockers: () => AbstractMesh[];
   shadows?: ShadowGenerator;
 }
 
@@ -36,10 +40,21 @@ interface Villager {
   dest?: Vector3;
   wait: number;
   stuck: number;
+  idle?: AnimationGroup;
+  walk?: AnimationGroup;
+  walking: boolean;
+  idleRate: number;
+  /** Côté préféré pour contourner un obstacle (1 ou -1). */
+  side?: number;
 }
 
-const CELL = 1; // mètre : finesse du relevé de hauteur
-const MAX_STEP = 0.9; // dénivelé maximum accepté pour un pas de 1 m (évite les pics rocheux)
+/** Vitesse de marche pour laquelle le clip « walk » a été animé (m/s). */
+const WALK_CLIP_SPEED = 1.1;
+
+const CELL = 0.5; // mètre : finesse du relevé de hauteur et des obstacles
+const MAX_SLOPE = 0.9; // dénivelé maximum par mètre (évite les pics rocheux)
+const BLOCK_HEIGHT = 1.2; // un objet plus haut que ça au-dessus du sol bloque le passage
+const BODY_RADIUS = 0.35; // demi-largeur d'un villageois
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 
@@ -64,22 +79,70 @@ export class VillagerCrowd {
     return this.villagers.length;
   }
 
-  /** Hauteur du sol praticable en (x, z), ou null si c'est de l'eau, du vide ou un pic. */
-  groundHeight(x: number, z: number): number | null {
-    const key = `${Math.round(x / CELL)},${Math.round(z / CELL)}`;
-    if (this.heights.has(key)) return this.heights.get(key)!;
-    this.ray.origin.set(Math.round(x / CELL) * CELL, 150, Math.round(z / CELL) * CELL);
+  /** Hauteur du sol au centre d'une case, ou null si on ne peut pas y marcher. */
+  private cell(i: number, k: number): number | null {
+    const key = `${i},${k}`;
+    const cached = this.heights.get(key);
+    if (cached !== undefined) return cached;
+    this.ray.origin.set(i * CELL, 150, k * CELL);
     let h: number | null = null;
     const ground = this.ray.intersectsMeshes(this.opts.ground, false)[0];
     if (ground?.hit && ground.pickedPoint && Math.abs(ground.pickedPoint.y) < 3) {
+      const gy = ground.pickedPoint.y;
       const n = ground.getNormal(true);
       const water = this.ray.intersectsMeshes(this.opts.water, false)[0];
-      if ((!n || n.y > 0.8) && !(water?.hit && water.pickedPoint && water.pickedPoint.y > ground.pickedPoint.y - 0.3)) {
-        h = ground.pickedPoint.y;
-      }
+      const blocker = this.ray.intersectsMeshes(this.opts.blockers(), false)[0];
+      const wet = water?.hit && water.pickedPoint && water.pickedPoint.y > gy - 0.3;
+      const blocked = blocker?.hit && blocker.pickedPoint && blocker.pickedPoint.y > gy + BLOCK_HEIGHT;
+      if ((!n || n.y > 0.8) && !wet && !blocked) h = gy;
     }
     this.heights.set(key, h);
     return h;
+  }
+
+  /** Vrai si un villageois peut se tenir en (x, z) : sol praticable sous lui et autour de lui. */
+  walkable(x: number, z: number) {
+    for (const [ox, oz] of [[0, 0], [BODY_RADIUS, 0], [-BODY_RADIUS, 0], [0, BODY_RADIUS], [0, -BODY_RADIUS]]) {
+      if (this.cell(Math.round((x + ox) / CELL), Math.round((z + oz) / CELL)) === null) return false;
+    }
+    return true;
+  }
+
+  /** Hauteur du sol lissée (interpolation entre les cases voisines), ou null si impraticable. */
+  groundHeight(x: number, z: number): number | null {
+    const fx = x / CELL, fz = z / CELL;
+    const i = Math.floor(fx), k = Math.floor(fz);
+    const tx = fx - i, tz = fz - k;
+    let sum = 0, weight = 0;
+    for (const [di, dk, w] of [[0, 0, (1 - tx) * (1 - tz)], [1, 0, tx * (1 - tz)], [0, 1, (1 - tx) * tz], [1, 1, tx * tz]]) {
+      const h = this.cell(i + di, k + dk);
+      if (h !== null && w > 0) { sum += h * w; weight += w; }
+    }
+    if (weight === 0) return null;
+    return sum / weight;
+  }
+
+  /** À appeler quand un bâtiment apparaît ou disparaît : recalcule les zones bloquées. */
+  invalidate() {
+    this.heights.clear();
+    for (const v of this.villagers) {
+      if (this.walkable(v.pos.x, v.pos.z)) continue;
+      // Il se retrouve dans un mur : on le pose juste à côté.
+      const spot = this.nearestWalkable(v.pos) ?? this.randomSpot();
+      if (spot) { v.pos.copyFrom(spot); v.root.position.copyFrom(spot); }
+      v.dest = undefined;
+    }
+  }
+
+  private nearestWalkable(p: Vector3): Vector3 | undefined {
+    for (let r = 1; r < 30; r += 1) {
+      for (let a = 0; a < 16; a++) {
+        const x = p.x + Math.cos(a / 16 * Math.PI * 2) * r, z = p.z + Math.sin(a / 16 * Math.PI * 2) * r;
+        const y = this.walkable(x, z) ? this.groundHeight(x, z) : null;
+        if (y !== null) return new Vector3(x, y, z);
+      }
+    }
+    return undefined;
   }
 
   private insideObstacle(x: number, z: number, margin = 0) {
@@ -104,7 +167,7 @@ export class VillagerCrowd {
         x = this.opts.center.x + Math.cos(a) * d;
         z = this.opts.center.z + Math.sin(a) * d;
       }
-      if (this.insideObstacle(x, z, 0.5)) continue;
+      if (this.insideObstacle(x, z, 0.5) || !this.walkable(x, z)) continue;
       const y = this.groundHeight(x, z);
       if (y !== null) return new Vector3(x, y, z);
     }
@@ -120,8 +183,8 @@ export class VillagerCrowd {
         for (let k = 0; k < 20 && !spot; k++) {
           const a = rand(0, Math.PI * 2), d = rand(5, 9);
           const x = near.x + Math.cos(a) * d, z = near.z + Math.sin(a) * d;
-          const y = this.groundHeight(x, z);
-          if (y !== null && !this.insideObstacle(x, z, 0.5)) spot = new Vector3(x, y, z);
+          const y = this.walkable(x, z) ? this.groundHeight(x, z) : null;
+          if (y !== null) spot = new Vector3(x, y, z);
         }
       }
       spot ??= this.randomSpot();
@@ -130,8 +193,12 @@ export class VillagerCrowd {
       const root = new TransformNode(name, this.scene);
       const body = new TransformNode(`${name}-corps`, this.scene);
       body.parent = root;
-      const inst = this.template.instantiateModelsToScene(nm => `${name}-${nm}`, false);
+      // doNotInstantiate : chaque villageois reçoit son propre squelette et ses propres clips.
+      const inst = this.template.instantiateModelsToScene(nm => `${name}-${nm}`, false, { doNotInstantiate: true });
       inst.rootNodes.forEach(r => { r.parent = body; });
+      const idle = inst.animationGroups.find(g => g.name.endsWith("idle"));
+      const walk = inst.animationGroups.find(g => g.name.endsWith("walk"));
+      inst.animationGroups.forEach(g => { g.stop(); g.enableBlending = true; g.blendingSpeed = 0.08; });
       const scale = rand(0.92, 1.06); // petites différences de taille
       body.scaling.setAll(scale);
       root.getChildMeshes(false).forEach(m => {
@@ -141,7 +208,27 @@ export class VillagerCrowd {
       root.position.copyFrom(spot);
       const heading = rand(0, Math.PI * 2);
       root.rotation.y = heading;
-      this.villagers.push({ root, body, pos: spot.clone(), heading, speed: rand(1.1, 1.7), phase: rand(0, 6), wait: rand(0, 3), stuck: 0 });
+      const v: Villager = {
+        root, body, pos: spot.clone(), heading, speed: rand(0.95, 1.3), phase: rand(0, 6), wait: rand(0, 3), stuck: 0,
+        idle, walk, walking: true, idleRate: rand(0.85, 1.15),
+      };
+      this.setWalking(v, false);
+      // Décale le départ du clip pour que les villageois ne bougent pas tous en même temps.
+      if (idle) idle.goToFrame(idle.from + Math.random() * (idle.to - idle.from));
+      this.villagers.push(v);
+    }
+  }
+
+  private setWalking(v: Villager, walking: boolean) {
+    if (v.walking === walking) return;
+    v.walking = walking;
+    if (!v.idle || !v.walk) return;
+    if (walking) {
+      v.idle.stop();
+      v.walk.start(true, (v.speed / WALK_CLIP_SPEED) * rand(0.95, 1.05));
+    } else {
+      v.walk.stop();
+      v.idle.start(true, v.idleRate);
     }
   }
 
@@ -150,6 +237,7 @@ export class VillagerCrowd {
     for (const v of this.villagers) {
       if (v.wait > 0) {
         v.wait -= dt;
+        this.setWalking(v, false);
         // Au repos : se redresse doucement.
         v.body.position.y *= 0.85;
         v.body.rotation.z *= 0.85;
@@ -167,36 +255,44 @@ export class VillagerCrowd {
         v.wait = rand(1.5, 6); // fait une pause, regarde autour
         continue;
       }
-      let dirX = dx / dist, dirZ = dz / dist;
-      // Contourner les bâtiments : glisser le long du bord.
-      const ahead = this.insideObstacle(v.pos.x + dirX * 2, v.pos.z + dirZ * 2, 0.4);
-      if (ahead) {
-        const ox = v.pos.x - ahead.x, oz = v.pos.z - ahead.z;
-        const ol = Math.hypot(ox, oz) || 1;
-        const side = ox * dirZ - oz * dirX > 0 ? 1 : -1;
-        dirX = (-oz / ol) * side + (ox / ol) * 0.3;
-        dirZ = (ox / ol) * side + (oz / ol) * 0.3;
-        const l = Math.hypot(dirX, dirZ);
-        dirX /= l; dirZ /= l;
-      }
       const step = v.speed * dt;
-      const nx = v.pos.x + dirX * step, nz = v.pos.z + dirZ * step;
-      const ny = this.groundHeight(nx, nz);
-      if (ny === null || Math.abs(ny - v.pos.y) > MAX_STEP * Math.max(step, CELL) || this.insideObstacle(nx, nz)) {
-        // Rivière, pic ou mur : on change d'idée.
-        if (++v.stuck > 3) { v.dest = undefined; v.stuck = 0; v.wait = rand(0.3, 1.2); }
+      // Tout droit si possible, sinon on longe l'obstacle en tournant de plus en plus.
+      const base = Math.atan2(dx, dz);
+      let dirX = 0, dirZ = 0, ny: number | null = null;
+      for (const turn of [0, 0.4, -0.4, 0.8, -0.8, 1.3, -1.3, 1.8, -1.8]) {
+        const a = base + turn * (v.side ?? 1);
+        const cx = Math.sin(a), cz = Math.cos(a);
+        const lookX = v.pos.x + cx * 0.6, lookZ = v.pos.z + cz * 0.6;
+        if (!this.walkable(lookX, lookZ) || !this.walkable(v.pos.x + cx * step, v.pos.z + cz * step)) continue;
+        const h = this.groundHeight(v.pos.x + cx * step, v.pos.z + cz * step);
+        if (h === null || Math.abs(h - v.pos.y) > MAX_SLOPE * Math.max(step, CELL)) continue;
+        dirX = cx; dirZ = cz; ny = h;
+        break;
+      }
+      if (ny === null) {
+        // Coincé : il change d'avis et va ailleurs.
+        v.side = -(v.side ?? 1);
+        if (!this.walkable(v.pos.x, v.pos.z)) {
+          // Pris dans un mur (bâtiment posé sur lui) : on le sort de là.
+          const spot = this.nearestWalkable(v.pos);
+          if (spot) { v.pos.copyFrom(spot); v.root.position.copyFrom(spot); }
+        }
+        if (++v.stuck > 3) { v.dest = undefined; v.stuck = 0; v.wait = rand(0.3, 1.2); this.setWalking(v, false); }
         continue;
       }
+      const nx = v.pos.x + dirX * step, nz = v.pos.z + dirZ * step;
       v.stuck = 0;
-      v.pos.set(nx, v.pos.y + (ny - v.pos.y) * Math.min(1, dt * 8), nz);
-      // Face du modèle : -Z dans Babylon.
-      const target = Math.atan2(-dirX, -dirZ);
+      this.setWalking(v, true);
+      v.pos.set(nx, ny, nz);
+      // Le villageois regarde vers +Z dans Babylon (vérifié en vue de côté).
+      const target = Math.atan2(dirX, dirZ);
       let delta = target - v.heading;
       delta = Math.atan2(Math.sin(delta), Math.cos(delta));
       v.heading += delta * Math.min(1, dt * 6);
       v.root.position.copyFrom(v.pos);
       v.root.rotation.y = v.heading;
-      // Pas simulés : petit rebond, balancement et buste penché vers l'avant.
+      if (v.walk) continue;
+      // Pas simulés (modèle sans clips) : petit rebond, balancement et buste penché vers l'avant.
       v.phase += dt * v.speed * 5.2;
       v.body.position.y = Math.abs(Math.sin(v.phase)) * 0.07;
       v.body.rotation.z = Math.sin(v.phase) * 0.06;
@@ -205,7 +301,7 @@ export class VillagerCrowd {
   }
 
   dispose() {
-    this.villagers.splice(0).forEach(v => v.root.dispose());
+    this.villagers.splice(0).forEach(v => { v.idle?.dispose(); v.walk?.dispose(); v.root.dispose(); });
     this.template?.dispose();
   }
 }

@@ -53,6 +53,7 @@ function flatMaterial(name: string, scene: Scene, color: Color3, alpha: number) 
   m.emissiveColor = color;
   m.alpha = alpha;
   m.backFaceCulling = false;
+  m.zOffset = -4; // passe devant le sol sans recouvrir les villageois
   return m;
 }
 
@@ -69,7 +70,6 @@ function createRing(name: string, scene: Scene, radius: number) {
   for (const m of [ring, disc]) {
     m.parent = root;
     m.isPickable = false;
-    m.renderingGroupId = 1; // toujours lisible au-dessus de l'herbe
   }
   return {
     root,
@@ -205,6 +205,13 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
   const placed: TransformNode[] = [];
   /** Emprise au sol des bâtiments posés, que les villageois contournent. */
   const obstacles = new Map<string, Circle>();
+  /** Maillages qui bloquent les villageois, par emplacement. */
+  const buildingBlockers = new Map<string, AbstractMesh[]>();
+  function setBlockers(slotId: string, node: TransformNode | undefined) {
+    if (node) buildingBlockers.set(slotId, meshesOf(node));
+    else buildingBlockers.delete(slotId);
+    crowd.invalidate();
+  }
   const timers = new Set<number>();
   disposers.push(() => timers.forEach(t => window.clearTimeout(t)));
 
@@ -216,6 +223,7 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
     meshesOf(site).forEach(m => { m.isPickable = false; shadows.addShadowCaster(m); });
     placed.push(site);
     obstacles.set(slot.id, { x: slot.x, z: slot.z, r: Math.max(slot.radius * 0.8, footprintRadius(site) * 0.7) });
+    setBlockers(slot.id, site);
     const timer = window.setTimeout(async () => {
       timers.delete(timer);
       if (site.isDisposed()) return;
@@ -226,6 +234,7 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
       meshesOf(done).forEach(m => { m.isPickable = false; shadows.addShadowCaster(m); });
       placed[placed.indexOf(site)] = done;
       site.dispose();
+      setBlockers(slot.id, done);
       cb.onStatus(`${type.label} terminée sur ${slot.id}.`);
       if (type.id === "maison") {
         const room = Math.max(0, VILLAGERS.max - crowd.count);
@@ -343,10 +352,14 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
       slotIds: slots.map(s => s.id),
       meshCount: () => scene.meshes.length,
       villagerCount: () => crowd.count,
+      scene,
+      get crowd() { return crowd; },
+      playingClips: () => scene.animationGroups.filter(g => g.isPlaying).map(g => g.name.replace(/^.*-/, "")),
     };
   }
 
   // --- Villageois -----------------------------------------------------------------------------
+  const staticBlockers = island.meshes.filter(m => /foliage|crystals/.test(m.name));
   const crowd = new VillagerCrowd(scene, {
     ground: island.meshes.filter(m => m.name.includes("island_stone")),
     water: island.meshes.filter(m => /river|spring/.test(m.name)),
@@ -354,6 +367,7 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
     roamRadius: 45,
     pointsOfInterest: () => slots.map(s => new Vector3(s.x, slotY.get(s.id)!, s.z)).concat(center),
     obstacles: () => [...obstacles.values()],
+    blockers: () => staticBlockers.concat(...buildingBlockers.values()),
     shadows,
   });
   disposers.push(() => crowd.dispose());
@@ -380,6 +394,8 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
       timers.clear();
       placed.splice(0).forEach(n => n.dispose());
       obstacles.clear();
+      buildingBlockers.clear();
+      crowd.invalidate();
       placement.clear();
       cb.onPlacedCount(0, slots.length);
       refreshSlotRings();

@@ -25,6 +25,6 @@ Le serveur les cherche en remontant depuis `client/`. Sinon, définir `AETHER_AR
 - `src/proto/catalog.ts` : liste des bâtiments.
 - `src/proto/placement.ts` : règles (un bâtiment par emplacement BUILD_xx, aimantation).
 - `src/proto/buildScene.ts` : scène Babylon (île, caméra, fantôme, chantier puis bâtiment fini).
-- `src/proto/villagers.ts` : villageois qui se promènent (10 au départ, +2 par maison terminée, 26 au plus).
+- `src/proto/villagers.ts` : villageois animés (personnages/villageois-base-jeu.glb, clips idle et walk) qui se promènent : 10 au départ, +2 par maison terminée, 26 au plus. Ils contournent bâtiments, arbres, cristaux, rivière et pics.
 - `src/proto/main.tsx`, `src/proto/proto.css` : interface.
 - `tests/placement.test.ts` : `npm.cmd run test:proto` (Node 22.18 ou plus récent).
