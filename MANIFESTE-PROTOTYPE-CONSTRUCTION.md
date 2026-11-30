@@ -1,0 +1,90 @@
+# Manifeste : prototype de construction sur l'île A
+
+Branche : `proto/construction` · date : 30 novembre 2026 · demandé par nils
+
+Ce document dit ce qui a été fait dans ce prototype, ce qui marche, ce qui ne marche pas encore
+et comment le lancer. C'est un **prototype local et jetable** : pas de ressources, pas de serveur,
+pas de sauvegarde.
+
+## Ce qui a été fait
+
+1. **L'île A s'affiche dans le jeu** (`ile-a-texturee.glb`), avec ses textures, une lumière de
+   soleil et des ombres sous les bâtiments.
+2. **Caméra de jeu en vue plongeante**, cadrée sur le quartier constructible. On peut tourner,
+   se déplacer et zoomer, dans des limites qui empêchent de passer sous l'île ou de la perdre de vue.
+3. **Menu de construction** en bas de l'écran : Maison, Ferme, Mine de cristal, Hôtel de ville.
+4. **Fantôme du bâtiment** qui suit la souris. Il s'aimante sur l'emplacement libre le plus proche
+   (anneau vert), ou devient rouge et transparent hors d'un emplacement. `R` le tourne de 90°.
+5. **Placement** : un clic pose le bâtiment sur un des 8 emplacements `BUILD_01` à `BUILD_08`
+   lus dans le GLB de l'île. Un seul bâtiment par emplacement. Le bâtiment apparaît d'abord en
+   **chantier** (échafaudage), puis terminé au bout de 3 secondes. Bouton « Vider l'île ».
+6. **Villageois animés** (`villageois-base-jeu.glb`, clips `walk` et `idle`) : 10 au départ,
+   2 de plus à chaque maison terminée, 26 au maximum. Ils se promènent, s'arrêtent, vont voir
+   les emplacements et les bâtiments. Chacun a son propre squelette et un rythme un peu différent.
+7. **Déplacement des villageois sur le sol** : ils suivent le relief et contournent bâtiments,
+   arbres, cristaux, rivière et pics rocheux. Un villageois recouvert par un nouveau bâtiment est
+   poussé à côté.
+
+## Comment le lancer (Windows)
+
+1. Ouvrir un terminal dans `client/`.
+2. `npm.cmd install` (une seule fois).
+3. `npm.cmd run proto` : le navigateur s'ouvre sur http://localhost:5174/proto.html.
+4. `Ctrl+C` dans le terminal pour arrêter.
+
+**Important** : les modèles 3D ne sont pas encore dans git. Le prototype les lit dans
+`art/exports/` sur le disque (île : `ile-a-travail/ile-a-texturee.glb`, bâtiments : `batiments/`,
+villageois : `personnages/villageois-base-jeu.glb`). Il remonte les dossiers depuis `client/` pour
+les trouver. Sinon, définir la variable `AETHER_ART_DIR` vers ce dossier `art/exports`.
+
+## Commandes de jeu
+
+| Action | Commande |
+|---|---|
+| Construire | choisir un bâtiment, viser un cercle bleu, clic gauche |
+| Tourner le bâtiment | `R` |
+| Annuler | `Échap` ou clic droit |
+| Tourner la vue | clic gauche glissé |
+| Déplacer la vue | clic droit glissé |
+| Zoomer | molette |
+
+## Ce qui ne marche pas encore
+
+- Les emplacements font 5,6 m de rayon : les maisons tiennent, mais l'hôtel de ville, la ferme et
+  la mine débordent sur les chemins. On les laisse déborder. Il faudra agrandir les emplacements
+  de l'île ou réduire ces bâtiments.
+- Les buissons bas et les fleurs ne bloquent pas les villageois.
+- Pas de ressources, de coût, de durée de construction réelle, de sauvegarde ni de serveur.
+- Testé dans Chromium (rendu logiciel) et compilation vérifiée ; pas mesuré sur une vraie carte
+  graphique avec beaucoup de villageois.
+
+## Organisation du code (séparé du client principal)
+
+Le dossier `client/` appartient à Codex. Pour ne pas gêner son travail, le prototype a sa propre
+page et ses propres fichiers. `main.tsx` et `scene.ts` ne sont pas modifiés.
+
+| Fichier | Rôle |
+|---|---|
+| `client/proto.html` | page du prototype |
+| `client/vite.proto.config.ts` | serveur dédié (port 5174) qui sert les GLB de `art/exports/` sous `/proto-assets/` |
+| `client/src/proto/catalog.ts` | liste des bâtiments, réglages (durée du chantier, nombre de villageois) |
+| `client/src/proto/placement.ts` | règles : aimantation, un bâtiment par emplacement (sans Babylon) |
+| `client/src/proto/buildScene.ts` | scène Babylon : île, caméra, lumières, fantôme, chantier |
+| `client/src/proto/villagers.ts` | villageois : marche, pauses, animations, obstacles |
+| `client/src/proto/main.tsx`, `proto.css` | interface (menu, compteurs) |
+| `client/tests/placement.test.ts` | tests des règles de placement |
+| `client/package.json` | **seule modification partagée** : scripts `proto` et `test:proto` |
+
+## Vérifications faites
+
+- `npm.cmd run build` (compilation du client principal) : passe.
+- `npm.cmd run test:proto` : 6 tests sur 6 passent (Node 22.18 ou plus récent).
+- Scénario automatique dans un navigateur : pose de 4 bâtiments, refus d'un emplacement déjà
+  pris, « Vider l'île », animations `walk`/`idle` qui se déclenchent, et 75 s de promenade
+  simulée avec 12 villageois et 4 bâtiments sans qu'aucun n'entre dans un obstacle ni ne flotte.
+
+## Suites possibles
+
+- Ajouter les GLB d'art dans git (Git LFS) pour que le prototype marche après un simple clone.
+- Décider de la taille des emplacements par rapport aux gros bâtiments.
+- Brancher des ressources et une vraie durée de construction, puis la sauvegarde côté serveur.
