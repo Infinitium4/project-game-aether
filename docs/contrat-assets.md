@@ -12,7 +12,7 @@
 | Nommage | Minuscules ASCII et tirets pour les chemins, noms uniques et stables dans le modèle |
 | Matériaux | PBR métallique/rugosité, textures couleur en sRGB et données en linéaire |
 
-Avant l’export, appliquer la rotation et l’échelle et vérifier l’orientation en réimportant le GLB. Utiliser une racine à l’origine et regrouper uniquement les objets destinés à l’export. La première île vise au plus 15 000 triangles et 4 matériaux. Les accessoires visent au plus 2 000 triangles et 2 matériaux. Limiter les textures à 2048 × 2048 pour l’île et 1024 × 1024 pour les accessoires.
+Avant l’export, appliquer la rotation et l’échelle et vérifier l’orientation en réimportant le GLB. Utiliser une racine à l’origine et regrouper uniquement les objets destinés à l’export. La première île vise au plus 45 000 triangles et 4 matériaux. Les accessoires visent au plus 2 000 triangles et 2 matériaux. Limiter les textures à 2048 × 2048 pour l’île et 1024 × 1024 pour les accessoires.
 
 Pour la remise à Codex, indiquer la version de Blender, le nom du fichier, les dimensions en mètres, le nombre de triangles, les matériaux, la taille du GLB et la provenance des textures. Vérifier la silhouette, le pivot, les textures et l’échelle dans une scène Babylon.js en utilisant une grille métrique.
 
