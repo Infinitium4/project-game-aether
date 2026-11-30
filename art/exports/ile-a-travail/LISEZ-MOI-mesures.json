@@ -1,0 +1,236 @@
+{
+  "island": {
+    "file": "ile-a-travail-vertexcolor.glb",
+    "triangles": 42115,
+    "materials": [
+      "MAT_syl_crystal",
+      "MAT_syl_painted",
+      "MAT_syl_water"
+    ],
+    "dimensions_m": {
+      "x": 175.07,
+      "y": 176.02,
+      "z": 181.98
+    },
+    "bounds_gltf": {
+      "min": [
+        -85.11,
+        -108.487,
+        82.875
+      ],
+      "max": [
+        89.957,
+        67.534,
+        -99.109
+      ]
+    },
+    "anchors": {
+      "build_slots": [
+        {
+          "id": "BUILD_01",
+          "position_gltf": [
+            5.68,
+            0.282,
+            38.323
+          ],
+          "radius": 5.6
+        },
+        {
+          "id": "BUILD_02",
+          "position_gltf": [
+            -38.813,
+            0.325,
+            32.226
+          ],
+          "radius": 5.6
+        },
+        {
+          "id": "BUILD_03",
+          "position_gltf": [
+            -18.551,
+            -0.407,
+            46.87
+          ],
+          "radius": 5.6
+        },
+        {
+          "id": "BUILD_04",
+          "position_gltf": [
+            19.584,
+            0.452,
+            41.207
+          ],
+          "radius": 5.6
+        },
+        {
+          "id": "BUILD_05",
+          "position_gltf": [
+            6.813,
+            0.25,
+            11.774
+          ],
+          "radius": 5.6
+        },
+        {
+          "id": "BUILD_06",
+          "position_gltf": [
+            -39.904,
+            0.132,
+            54.072
+          ],
+          "radius": 5.6
+        },
+        {
+          "id": "BUILD_07",
+          "position_gltf": [
+            -16.139,
+            0.51,
+            62.0
+          ],
+          "radius": 5.6
+        },
+        {
+          "id": "BUILD_08",
+          "position_gltf": [
+            23.906,
+            0.189,
+            19.266
+          ],
+          "radius": 5.6
+        }
+      ],
+      "waterfall_anchors": [
+        {
+          "id": "ANCHOR_waterfall_crown",
+          "position_gltf": [
+            76.001,
+            0.104,
+            26.308
+          ],
+          "flow_dir": [
+            0.944986073440258,
+            -0.32711056388316684,
+            -1.0
+          ],
+          "width": 7.0,
+          "drop": 90.0
+        },
+        {
+          "id": "ANCHOR_waterfall_spring",
+          "position_gltf": [
+            -30.0,
+            -0.992,
+            -36.0
+          ]
+        }
+      ],
+      "other": [
+        {
+          "id": "ANCHOR_tower",
+          "position_gltf": [
+            -34.176,
+            -0.018,
+            -6.743
+          ]
+        }
+      ]
+    },
+    "glb_check": {
+      "file": "syl_island_a_crown_v01.glb",
+      "bytes": 1587304,
+      "glb_triangles": 42115,
+      "expected_triangles": 42115,
+      "triangles_match": true,
+      "has_COLOR_0": true,
+      "nodes": 24,
+      "materials": [
+        "MAT_syl_crystal",
+        "MAT_syl_painted",
+        "MAT_syl_water"
+      ],
+      "empties": [
+        "ANCHOR_tower",
+        "ANCHOR_waterfall_crown",
+        "ANCHOR_waterfall_spring",
+        "BUILD_01",
+        "BUILD_02",
+        "BUILD_03",
+        "BUILD_04",
+        "BUILD_05",
+        "BUILD_06",
+        "BUILD_07",
+        "BUILD_08"
+      ],
+      "asset_generator": "Khronos glTF Blender I/O v5.3.43"
+    }
+  },
+  "calibration": {
+    "file": "calibration-grille.glb",
+    "expected": {
+      "grid_m": [
+        24,
+        24
+      ],
+      "grid_top_y": 0.0,
+      "axes_bars_m": 10,
+      "human_height_m": 1.8,
+      "pole_height_m": 10,
+      "building_block_m": [
+        8,
+        8,
+        10
+      ],
+      "build_slot_radius_m": 5.6,
+      "anchor_test_gltf": [
+        4.0,
+        0.0,
+        0.0
+      ]
+    },
+    "measured": {
+      "triangles": 7196,
+      "bounds_gltf": {
+        "min": [
+          -12.0,
+          -0.3,
+          12.0
+        ],
+        "max": [
+          12.0,
+          10.0,
+          -12.0
+        ]
+      },
+      "max_y_in_glb_accessors": 10
+    },
+    "anchors": {
+      "build_slots": [
+        {
+          "id": "BUILD_00",
+          "position_gltf": [
+            0.0,
+            0.01,
+            -0.0
+          ],
+          "radius": 5.6
+        }
+      ],
+      "waterfall_anchors": [],
+      "other": [
+        {
+          "id": "ANCHOR_test_x4",
+          "position_gltf": [
+            4.0,
+            0.0,
+            -0.0
+          ]
+        }
+      ]
+    }
+  },
+  "notes": [
+    "unités : mètres ; glTF Y haut ; positions des ancres en repère glTF (x, y haut, z)",
+    "îlot : couleurs de sommet COLOR_0, sans texture (version de travail)",
+    "BUILD_xx : rayon 5.6 m ; ANCHOR_waterfall_* : flow_dir, width, drop en propriétés (extras glTF)"
+  ]
+}
