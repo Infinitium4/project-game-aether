@@ -79,7 +79,7 @@ function App() {
     const signal = sceneSignal.current;
     setError("");
     void construction?.place(slot.id, selected).catch(error => {
-      if (!signal?.aborted) setError("Construction impossible. Vérifie que le bâtiment et son chantier sont disponibles. " + String(error));
+      if (!signal?.aborted) setError(error instanceof Error ? error.message : String(error));
     });
   }
 
@@ -92,7 +92,9 @@ function App() {
       {error && <div className="world__feedback" role="alert">
         <span>{error}</span><Button className="ui-button--quiet" onClick={() => setError("")}>Fermer</Button>
       </div>}
-      <p className="world__hint">Glisser pour tourner · Molette pour zoomer</p>
+      <p className="world__hint">Glisser pour tourner · Molette pour zoomer
+        {construction && (construction.saving ? " · Sauvegarde active" : " · Mode local, sans sauvegarde")}
+      </p>
     </div>
     <BuildTray slots={slots} selected={selected} onSelect={selectBuilding} onCancel={cancelSelection}
       onSlot={chooseSlot} inspecting={Boolean(file)} />
@@ -108,7 +110,7 @@ function App() {
     {activeSlot && inspectedBuilding && <Modal title={inspectedBuilding.label} onClose={() => setInspectedSlot(null)}>
       <div className="building-info">
         <Icon name={inspectedBuilding.id as IconName} />
-        <dl><div><dt>Niveau</dt><dd>1</dd></div>
+        <dl><div><dt>Niveau</dt><dd>{activeSlot.level ?? 1}</dd></div>
           <div><dt>État</dt><dd>{activeSlot.phase === "complete" ? "Terminé" :
             activeSlot.phase === "loading" ? "Chargement" : "En construction"}</dd></div>
           <div><dt>Emplacement</dt><dd>{activeSlot.id.slice(6)}</dd></div></dl>

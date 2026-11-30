@@ -1,4 +1,5 @@
 import { createReadStream, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { ServerResponse } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
@@ -51,5 +52,14 @@ function gameAssets(): Plugin {
 
 export default defineConfig({
   plugins: [gameAssets()],
-  server: { proxy: { "/api": "http://localhost:5080" } },
+  server: { proxy: { "/api": {
+    target: "http://localhost:5080",
+    configure(proxy) {
+      proxy.prependListener("error", (_error, _request, response) => {
+        if (response instanceof ServerResponse && !response.headersSent) {
+          response.writeHead(502).end();
+        }
+      });
+    },
+  } } },
 });

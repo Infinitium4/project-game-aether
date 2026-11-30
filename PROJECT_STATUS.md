@@ -15,3 +15,9 @@ AETHER est un jeu de stratégie et de construction dans AEDROMA, un monde de mil
 La Couronne des Vents est retenue. Ses huit emplacements ont un rayon de 5,6 m. Dans le prototype, un bâtiment sans emplacement compatible peut déborder. La version principale appliquera strictement les dimensions. Une île plus vaste avec au moins vingt emplacements est en préparation côté art.
 
 Voir [le manifeste](MANIFESTE-PROTOTYPE-CONSTRUCTION.md) et [la feuille de route](docs/ROADMAP.md).
+
+## Sauvegarde de la Couronne des Vents
+
+La branche Codex ajoute une sauvegarde PostgreSQL pour les huit emplacements BUILD_01 à BUILD_08. Le serveur fixe le rayon à 5,6 m et conserve le bâtiment, son niveau et la date de fin du chantier. Le navigateur retrouve sa sauvegarde grâce à un cookie. Elle reste liée à ce navigateur jusqu’à l’arrivée des comptes. Sans API disponible, le client signale le mode local sans sauvegarde.
+
+La maison est le seul bâtiment compatible avec les huit rayons actuels. La mine demande 8 m dans le catalogue. Le choix du gabarit jouable précède la production de cristaux.

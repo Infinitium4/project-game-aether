@@ -97,12 +97,12 @@ export async function createIslandScene(host: HTMLElement, file: File | undefine
         shadows.removeShadowCaster(mesh, false);
         mesh.dispose(false, true);
       }
-      if (!file) startConstruction(island, scene, shadows, signal, onConstruction, inspect);
       for (const mesh of island.meshes) {
         if (!mesh.getTotalVertices()) continue;
         mesh.receiveShadows = true;
         if (!mesh.material?.needAlphaBlendingForMesh(mesh)) shadows.addShadowCaster(mesh, false);
       }
+      if (!file) await startConstruction(island, scene, shadows, signal, onConstruction, inspect, showError);
     }
     void loadIsland().catch(error => {
       if (!scene.isDisposed) showError(String(error));
