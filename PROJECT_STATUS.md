@@ -6,7 +6,7 @@ AETHER est un jeu de stratégie et de construction dans AEDROMA, un monde de mil
 
 | Partie | État |
 | --- | --- |
-| Client principal | Visualiseur Babylon, compteurs et cylindres de remplacement. Le placement est encore sur la page du prototype. |
+| Client principal | Cette branche ajoute le chargement depuis assets/, le soleil et les ombres, ainsi que le placement local avec chantier. Le visualiseur et les cylindres restent disponibles. |
 | Prototype | PR #4 fusionnée dans `main`. Page `client/proto.html`, avec placement, chantier, villageois et décor selon le manifeste. Depuis `client/`, lancer `npm.cmd run proto`. |
 | Rendu Chrome | Le propriétaire signale des modèles invisibles avec les nuages visibles. La cause reste à reproduire et à confirmer. |
 | Art | Ce clone contient la calibration et l’île A en couleurs de sommet. L’île texturée, les bâtiments, les villageois et les décors sont décrits dans la passation. Ils n’ont pas été trouvés ni testés dans ce clone. `assets/` attend ses premières paires GLB/JSON. |

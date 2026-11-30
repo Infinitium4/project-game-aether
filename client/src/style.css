@@ -4,4 +4,6 @@ main { display: grid; grid-template-rows: auto auto 1fr; min-height: 100dvh; }
 header { padding: 1rem clamp(1rem, 4vw, 3rem); }
 h1 { margin: 0; font-family: Georgia, serif; }
 p { margin: .45rem 0; }
-canvas { grid-row: 3; display: block; width: 100%; height: max(65dvh, 20rem); touch-action: none; }
+canvas { grid-row: 3; display: block; width: 100%; height: max(65dvh, 20rem); touch-action: none; background: linear-gradient(175deg, #70aac9, #cbe8ee 70%, #f5e5c8); }
+
+.build-slots { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .5rem; }

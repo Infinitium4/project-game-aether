@@ -1,5 +1,52 @@
-import { defineConfig } from "vite";
+import { createReadStream, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { defineConfig, type Plugin } from "vite";
+
+const assetRoot = fileURLToPath(new URL("../assets/", import.meta.url));
+const families = ["islands", "buildings", "characters", "decor", "props"];
+const filename = /^[a-z0-9]+(?:-[a-z0-9]+)*\.glb$/;
+
+function gameAssets(): Plugin {
+  return {
+    name: "aether-game-assets",
+    configureServer(server) {
+      server.middlewares.use("/assets", (request, response, next) => {
+        if (request.method !== "GET" && request.method !== "HEAD") return next();
+        const [, family, name, extra] = request.url?.split("?")[0].split("/") ?? [];
+        if (extra !== undefined || !families.includes(family) || !filename.test(name)) return next();
+        const path = join(assetRoot, family, name);
+        const info = statSync(path, { throwIfNoEntry: false });
+        if (!info?.isFile()) {
+          response.statusCode = 404;
+          response.end();
+          return;
+        }
+        response.setHeader("Content-Type", "model/gltf-binary");
+        response.setHeader("Content-Length", info.size);
+        if (request.method === "HEAD") { response.end(); return; }
+        const file = createReadStream(path);
+        response.on("close", () => file.destroy());
+        file.on("error", error => response.destroy(error));
+        file.pipe(response);
+      });
+    },
+    generateBundle() {
+      for (const family of families) {
+        const directory = join(assetRoot, family);
+        if (!existsSync(directory)) continue;
+        for (const entry of readdirSync(directory, { withFileTypes: true })) {
+          if (!entry.isFile() || !filename.test(entry.name)) continue;
+          const source = readFileSync(join(directory, entry.name));
+          if (source.toString("ascii", 0, 4) !== "glTF") this.error("GLB invalide ou pointeur Git LFS : " + entry.name);
+          this.emitFile({ type: "asset", fileName: "assets/" + family + "/" + entry.name, source });
+        }
+      }
+    },
+  };
+}
 
 export default defineConfig({
+  plugins: [gameAssets()],
   server: { proxy: { "/api": "http://localhost:5080" } },
 });

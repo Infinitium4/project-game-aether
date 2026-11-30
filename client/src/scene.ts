@@ -1,8 +1,12 @@
+import { startConstruction, type Construction } from "./construction";
 import { LoadAssetContainerAsync } from "@babylonjs/core/Loading/sceneLoader";
 import { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera";
 import { SceneInstrumentation } from "@babylonjs/core/Instrumentation/sceneInstrumentation";
 import { WebGPUEngine } from "@babylonjs/core/Engines/webgpuEngine";
 import { Engine } from "@babylonjs/core/Engines/engine";
+import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
+import { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
+import "@babylonjs/core/Lights/Shadows/shadowGeneratorSceneComponent";
 import { HemisphericLight } from "@babylonjs/core/Lights/hemisphericLight";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
@@ -10,7 +14,7 @@ import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { CreateCylinder } from "@babylonjs/core/Meshes/Builders/cylinderBuilder";
 import { Scene } from "@babylonjs/core/scene";
 
-export async function createIslandScene(host: HTMLElement, file: File | undefined, report: (s: string) => void, signal: AbortSignal) {
+export async function createIslandScene(host: HTMLElement, file: File | undefined, report: (s: string) => void, signal: AbortSignal, onConstruction: (value: Construction) => void) {
   let canvas = document.createElement("canvas");
   host.replaceChildren(canvas);
   let engine: WebGPUEngine | Engine | undefined;
@@ -27,13 +31,24 @@ export async function createIslandScene(host: HTMLElement, file: File | undefine
   }
   try {
     const scene = new Scene(engine);
-    scene.clearColor = new Color4(0.42, 0.67, 0.76, 1);
+    scene.clearColor = new Color4(0, 0, 0, 0);
     const camera = new ArcRotateCamera("archipel", -Math.PI / 3, 1.08, 22, Vector3.Zero(), scene);
     camera.lowerRadiusLimit = 9;
     camera.upperRadiusLimit = 35;
     camera.attachControl(canvas, true);
     const light = new HemisphericLight("ciel", new Vector3(1, 2, 1), scene);
-    light.intensity = 0.95;
+    light.intensity = 0.75;
+    light.groundColor = new Color3(0.35, 0.38, 0.48);
+    const sun = new DirectionalLight("soleil", new Vector3(-0.45, -1, 0.55), scene);
+    sun.position = new Vector3(90, 200, -110);
+    sun.intensity = 1.8;
+    const shadows = new ShadowGenerator(1024, sun);
+    shadows.usePercentageCloserFiltering = true;
+    shadows.bias = 0.002;
+    const showError = (detail: string) => {
+      if (!signal.aborted) host.dispatchEvent(new CustomEvent("asseterror", { detail }));
+    };
+    engine.onEffectErrorObservable.add(({ errors }) => showError("Shader : " + errors));
 
     function layer(name: string, top: number, bottom: number, height: number, y: number, color: string) {
       const mesh = CreateCylinder(name, {
@@ -43,6 +58,8 @@ export async function createIslandScene(host: HTMLElement, file: File | undefine
       material.diffuseColor = Color3.FromHexString(color);
       material.specularColor = Color3.Black();
       mesh.material = material;
+      mesh.receiveShadows = true;
+      shadows.addShadowCaster(mesh, false);
       mesh.position.y = y;
     }
 
@@ -53,7 +70,7 @@ export async function createIslandScene(host: HTMLElement, file: File | undefine
 
     const previewMeshes = scene.meshes.slice();
     async function loadIsland() {
-      const response = file ? new Response(file) : await fetch("/assets/islands/ile-demonstration.glb");
+      const response = file ? new Response(file) : await fetch("/assets/islands/ile-demonstration.glb", { signal });
       if (!response.ok || response.headers.get("content-type")?.includes("text/html")) return;
       const data = new Uint8Array(await response.arrayBuffer());
       if (scene.isDisposed) return;
@@ -71,10 +88,19 @@ export async function createIslandScene(host: HTMLElement, file: File | undefine
       camera.lowerRadiusLimit = size / 10;
       camera.upperRadiusLimit = size * 5;
       camera.radius = size * 1.5;
-      previewMeshes.forEach(mesh => mesh.dispose(false, true));
+      for (const mesh of previewMeshes) {
+        shadows.removeShadowCaster(mesh, false);
+        mesh.dispose(false, true);
+      }
+      if (!file) startConstruction(island, scene, shadows, signal, onConstruction);
+      for (const mesh of island.meshes) {
+        if (!mesh.getTotalVertices()) continue;
+        mesh.receiveShadows = true;
+        if (!mesh.material?.needAlphaBlendingForMesh(mesh)) shadows.addShadowCaster(mesh, false);
+      }
     }
     void loadIsland().catch(error => {
-      if (!scene.isDisposed) host.dispatchEvent(new CustomEvent("asseterror", {detail: String(error)}));
+      if (!scene.isDisposed) showError(String(error));
     });
 
     const resize = () => engine.resize();
