@@ -24,25 +24,62 @@ namespace Aether.Api.Persistence.Migrations
 
             modelBuilder.Entity("Aether.Islands.IslandBuilding", b =>
                 {
-                    b.Property<Guid>("PlayerId")
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
-                    b.Property<string>("SlotId")
-                        .HasMaxLength(16)
-                        .HasColumnType("character varying(16)");
+                    b.Property<double>("Angle")
+                        .HasColumnType("double precision");
 
                     b.Property<string>("BuildingId")
                         .IsRequired()
                         .HasMaxLength(40)
                         .HasColumnType("character varying(40)");
 
+                    b.Property<double>("FootAngle")
+                        .HasColumnType("double precision");
+
+                    b.Property<double>("FootX")
+                        .HasColumnType("double precision");
+
+                    b.Property<double>("FootZ")
+                        .HasColumnType("double precision");
+
+                    b.Property<double>("HalfDepth")
+                        .HasColumnType("double precision");
+
+                    b.Property<double>("HalfWidth")
+                        .HasColumnType("double precision");
+
                     b.Property<int>("Level")
                         .HasColumnType("integer");
+
+                    b.Property<Guid>("PlayerId")
+                        .HasColumnType("uuid");
 
                     b.Property<DateTimeOffset>("ReadyAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.HasKey("PlayerId", "SlotId");
+                    b.Property<string>("SlotId")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<double>("X")
+                        .HasColumnType("double precision");
+
+                    b.Property<double>("Y")
+                        .HasColumnType("double precision");
+
+                    b.Property<double>("Z")
+                        .HasColumnType("double precision");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PlayerId");
+
+                    b.HasIndex("PlayerId", "SlotId")
+                        .IsUnique()
+                        .HasFilter("\"SlotId\" IS NOT NULL");
 
                     b.ToTable("Buildings");
                 });
