@@ -53,14 +53,36 @@ export interface ProtoCallbacks {
   onVillagers: (count: number) => void;
   /** HUD : raison de refuser une pose (ressources, bâtisseurs), ou undefined si c'est permis. */
   canBuild?: (typeId: string) => string | undefined;
-  /** HUD : chantier lancé (le coût est payé à ce moment-là). */
-  onBuildStarted?: (key: string, typeId: string) => void;
+  /** HUD : chantier lancé par le joueur (le coût est payé à ce moment-là), avec sa pose pour la
+   * sauvegarde. Pas appelé pour les bâtiments rechargés avec restore(). */
+  onBuildStarted?: (key: string, typeId: string, pose: BuildingPose) => void;
   /** HUD : bâtiment terminé, avec le point au-dessus du toit où accrocher une bulle. */
   onBuildFinished?: (key: string, typeId: string, top: { x: number; y: number; z: number }) => void;
 }
 
+/** Pose d'un bâtiment, telle que sauvegardée sur le serveur. */
+export interface BuildingPose {
+  x: number;
+  y: number;
+  z: number;
+  /** Rotation autour de Y (radians) du modèle. */
+  angle: number;
+  footprint: Footprint;
+  /** Emplacement d'ancrage (BUILD_PORT pour le port), absent sur la grille. */
+  slotId?: string;
+}
+
+/** Bâtiment sauvegardé à reconstruire au chargement. */
+export interface RestoredBuilding extends BuildingPose {
+  buildingId: string;
+  /** Temps de chantier restant (ms), 0 si le bâtiment est terminé. */
+  remainingMs: number;
+}
+
 export interface ProtoController {
   select: (id: string | undefined) => void;
+  /** Reconstruit des bâtiments sauvegardés ; renvoie le nombre de bâtiments reposés. */
+  restore: (buildings: readonly RestoredBuilding[]) => number;
   clearIsland: () => void;
   /** Position à l'écran (pixels CSS) d'un point du monde ; visible = devant la caméra. */
   project: (x: number, y: number, z: number) => { x: number; y: number; visible: boolean };
@@ -331,7 +353,7 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
   const timers = new Set<number>();
   disposers.push(() => timers.forEach(t => window.clearTimeout(t)));
 
-  async function build(type: BuildingType, c: Candidate, key: string) {
+  async function build(type: BuildingType, c: Candidate, key: string, delayMs = BUILD_SECONDS * 1000) {
     const where = c.slotId ?? "l'île";
     const site = await spawn(type.siteFile, `chantier-${key}`);
     site.position.copyFrom(c.pos);
@@ -366,7 +388,7 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
         crowd.spawn(Math.min(VILLAGERS.perHouse, room), done.position);
         cb.onVillagers(crowd.count);
       }
-    }, BUILD_SECONDS * 1000);
+    }, delayMs);
     timers.add(timer);
   }
 
@@ -580,7 +602,7 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
     if (!key) { cb.onStatus("Impossible ici : la place vient d'être prise."); return; }
     cb.onStatus(`${selected.label} en chantier…`);
     cb.onPlacedCount(placement.count, 0);
-    cb.onBuildStarted?.(key, selected.id);
+    cb.onBuildStarted?.(key, selected.id, { x: c.pos.x, y: c.pos.y, z: c.pos.z, angle: c.angle, footprint: c.fp, slotId: c.slotId });
     void build(selected, c, key);
     if (slotOnly(selected)) { void select(undefined); return; }
     updateGhost();
@@ -667,6 +689,22 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
 
   return {
     select: id => { void select(id); },
+    restore(buildings) {
+      let restored = 0;
+      for (const b of buildings) {
+        const type = BUILDINGS.find(t => t.id === b.buildingId);
+        if (!type) { console.warn(`Bâtiment sauvegardé inconnu : ${b.buildingId}`); continue; }
+        const key = placement.add(type.id, b.footprint, b.slotId);
+        if (!key) { console.warn(`Bâtiment sauvegardé qui chevauche un autre : ${b.buildingId}`); continue; }
+        const c: Candidate = { pos: new Vector3(b.x, b.y, b.z), angle: b.angle, fp: b.footprint, slotId: b.slotId, ok: true };
+        void build(type, c, key, Math.max(0, b.remainingMs));
+        restored++;
+      }
+      cb.onPlacedCount(placement.count, 0);
+      refreshSlotRings();
+      updateGhost();
+      return restored;
+    },
     project(x, y, z) {
       const w = engine.getRenderWidth(), h = engine.getRenderHeight();
       const v = Vector3.Project(new Vector3(x, y, z), Matrix.Identity(), scene.getTransformMatrix(), camera.viewport.toGlobal(w, h));

@@ -1,5 +1,7 @@
 # Manifeste : prototype de construction sur l'île A
 
+> **Depuis la fusion avec le travail de Codex (branche `fusion/proto-codex`)**, le prototype est la page principale du jeu : `npm.cmd run dev --prefix client`, puis http://localhost:5173 (l’ancien `proto.html` sur le port 5174 n’existe plus ; `?ile=…` marche toujours sur la nouvelle adresse). Les bâtiments sont sauvegardés par l’API .NET quand elle tourne. Voir `PROJECT_STATUS.md`.
+
 Branche : `proto/construction` · date : 30 novembre 2026 · demandé par nils
 
 Ce document dit ce qui a été fait dans ce prototype, ce qui marche, ce qui ne marche pas encore
