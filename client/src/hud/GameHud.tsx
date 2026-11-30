@@ -41,7 +41,8 @@ export interface GameHudProps {
   onClear?: () => void;
 }
 
-const fmt = (n: number) => Math.floor(n).toLocaleString("fr-FR");
+// Espace normale entre les milliers : l'espace fine insécable du français manque à la police du HUD.
+const fmt = (n: number) => Math.floor(n).toLocaleString("fr-FR").replace(/\s/g, " ");
 
 export function GameHud(p: GameHudProps) {
   const [shopOpen, setShopOpen] = useState(false);
@@ -56,6 +57,12 @@ export function GameHud(p: GameHudProps) {
   }
   useEffect(() => () => window.clearTimeout(toastTimer.current), []);
   useEffect(() => { if (p.selectedId) setShopOpen(false); }, [p.selectedId]);
+  useEffect(() => {
+    if (!shopOpen) return;
+    const close = (e: KeyboardEvent) => { if (e.key === "Escape") setShopOpen(false); };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [shopOpen]);
 
   const affordable = p.shop.filter(s => !s.locked).length;
   const selected = p.shop.find(s => s.id === p.selectedId);
@@ -98,6 +105,7 @@ export function GameHud(p: GameHudProps) {
               <span className="ah-outline">{fmt(r.amount)}</span>
               {r.amount >= r.max && <em>max</em>}
             </div>
+            <small className="ah-cap">Max {fmt(r.max)}</small>
             <img className="ah-res-icon" src={r.icon} alt={r.label} />
           </div>
         ))}
@@ -137,19 +145,24 @@ export function GameHud(p: GameHudProps) {
         {selected && (
           <div className="ah-placing">
             <img src={selected.icon} alt="" />
-            <span>{selected.label}</span>
+            <span><b>{selected.label}</b><small>Clique sur la grille · <kbd>R</kbd> tourner</small></span>
             <button onClick={() => p.onSelect(undefined)}>Annuler <kbd>Échap</kbd></button>
           </div>
         )}
-        {(toast || p.status) && <p className="ah-toast">{toast ?? p.status}</p>}
+        {/* Pendant une pose, le bandeau ci-dessus suffit : on ne garde que les refus. */}
+        {(() => {
+          const text = toast ?? (selected && p.status && !/^Impossible/.test(p.status) ? undefined : p.status);
+          return text && <p key={text} className="ah-toast">{text}</p>;
+        })()}
       </div>
 
-      {helpOpen && p.help && <aside className="ah-help">{p.help}</aside>}
+      {helpOpen && p.help && <aside className="ah-help"><h3>Comment jouer</h3>{p.help}</aside>}
       {p.errors && p.errors.length > 0 && (
         <aside className="ah-errors" role="alert">{p.errors.map(e => <p key={e}>{e}</p>)}</aside>
       )}
 
       {/* Panneau boutique */}
+      {shopOpen && <div className="ah-backdrop" onClick={() => setShopOpen(false)} />}
       {shopOpen && (
         <section className="ah-shop-panel" aria-label="Bâtiments à construire">
           <header>
@@ -158,10 +171,10 @@ export function GameHud(p: GameHudProps) {
           </header>
           <div className="ah-cards">
             {p.shop.map(s => (
-              <button key={s.id} className="ah-card" aria-disabled={!!s.locked} title={s.locked}
+              <button key={s.id} className={`ah-card ah-card-${s.id}`} aria-disabled={!!s.locked} title={s.locked}
                 onClick={() => { if (!s.locked) p.onSelect(s.id); }}>
-                <img src={s.icon} alt="" />
-                <strong>{s.label}</strong>
+                <span className="ah-card-art"><img src={s.icon} alt="" /></span>
+                <strong className="ah-outline">{s.label}</strong>
                 <small>{s.detail}</small>
                 <span className="ah-costs">
                   {s.costs.map(c => (
