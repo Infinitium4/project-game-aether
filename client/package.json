@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "proto": "vite --config vite.proto.config.ts",
+    "proto": "vite",
     "test:proto": "node --test tests/placement.test.ts"
   },
   "dependencies": {

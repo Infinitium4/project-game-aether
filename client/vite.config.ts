@@ -1,8 +1,100 @@
+// Configuration Vite du jeu : le prototype de construction (île, grille, port, villageois) est
+// la page principale. Deux sources de modèles :
+//  - /proto-assets/ : exports de travail de art/exports (non versionnés), utilisés par le jeu ;
+//  - /assets/ : livraisons versionnées de assets/<famille>/ (contrat d'assets, Git LFS).
+// /api est relayé vers l'API .NET (sauvegarde de l'île).
 import { createReadStream, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import fs from "node:fs";
 import { ServerResponse } from "node:http";
-import { join } from "node:path";
+import path, { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
+
+const ISLANDS = [path.join("ile-a-travail", "ile-a-v2.glb"), path.join("ile-a-travail", "ile-a-texturee.glb")];
+
+/** Vrai si le fichier commence par l'en-tête binaire glTF (et n'est pas un pointeur Git LFS). */
+function isRealGlb(file: string) {
+  try {
+    const fd = fs.openSync(file, "r");
+    const magic = Buffer.alloc(4);
+    fs.readSync(fd, magic, 0, 4, 0);
+    fs.closeSync(fd);
+    return magic.toString("latin1") === "glTF";
+  } catch {
+    return false;
+  }
+}
+
+/** Vrai si ce dossier art/exports contient une des îles A. */
+function hasIsland(exportsDir: string) {
+  return ISLANDS.some(island => isRealGlb(path.join(exportsDir, island)));
+}
+
+/**
+ * Cherche le dossier art/exports (non versionné) en remontant depuis client/. À chaque niveau, on
+ * regarde aussi les dossiers voisins : une copie de travail placée à côté du dépôt principal
+ * (ex. aether-codex à côté de project-game-aether) retrouve ainsi les modèles sans les copier.
+ */
+function findArtExports(): string | undefined {
+  const fromEnv = process.env.AETHER_ART_DIR;
+  if (fromEnv && hasIsland(fromEnv)) return path.resolve(fromEnv);
+  let dir = path.resolve(__dirname);
+  for (let i = 0; i < 6; i++) {
+    const candidate = path.join(dir, "art", "exports");
+    if (hasIsland(candidate)) return candidate;
+    const parent = path.dirname(dir);
+    if (parent === dir) break;
+    for (const sibling of fs.readdirSync(parent, { withFileTypes: true })) {
+      if (!sibling.isDirectory() || path.join(parent, sibling.name) === dir) continue;
+      const near = path.join(parent, sibling.name, "art", "exports");
+      if (hasIsland(near)) return near;
+    }
+    dir = parent;
+  }
+  return undefined;
+}
+
+function protoAssets(): Plugin {
+  const root = findArtExports();
+  return {
+    name: "aether-proto-assets",
+    configureServer(server) {
+      // Pas de cache navigateur pendant le prototype : évite qu'un onglet garde des modules périmés.
+      server.middlewares.use((_req, res, next) => {
+        const setHeader = res.setHeader.bind(res);
+        res.setHeader = (name: string, value: number | string | readonly string[]) =>
+          setHeader(name, name.toLowerCase() === "cache-control" ? "no-store" : value);
+        res.setHeader("Cache-Control", "no-store");
+        next();
+      });
+      if (root) server.config.logger.info(`  Modèles 3D (art/exports) : ${root}`);
+      else server.config.logger.warn("  Modèles introuvables : art/exports/ile-a-travail/ile-a-v2.glb (ou AETHER_ART_DIR)");
+      server.middlewares.use("/proto-assets", (req, res) => {
+        const rel = decodeURIComponent((req.url ?? "").split("?")[0]);
+        const listed = /^\/__(?:list\/)?([\w-]+)\.json$/.exec(rel);
+        if (listed) {
+          // Liste des GLB d'un dossier de art/exports/ (ex. /__decor.json, /__list/port.json).
+          const sub = listed[1];
+          const dir = root ? path.join(root, sub) : "";
+          const files = dir && fs.existsSync(dir)
+            ? fs.readdirSync(dir).filter(f => f.endsWith(".glb") && isRealGlb(path.join(dir, f))).sort().map(f => `${sub}/${f}`)
+            : [];
+          res.setHeader("Content-Type", "application/json");
+          res.end(JSON.stringify(files));
+          return;
+        }
+        const file = root ? path.resolve(root, "." + rel) : "";
+        if (!root || !file.startsWith(root + path.sep) || !file.endsWith(".glb") || !isRealGlb(file)) {
+          res.statusCode = 404;
+          res.end("introuvable");
+          return;
+        }
+        res.setHeader("Content-Type", "model/gltf-binary");
+        fs.createReadStream(file).pipe(res);
+      });
+    },
+  };
+}
 
 const assetRoot = fileURLToPath(new URL("../assets/", import.meta.url));
 const families = ["islands", "buildings", "characters", "decor", "props", "ui"];
@@ -51,15 +143,22 @@ function gameAssets(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [gameAssets()],
-  server: { proxy: { "/api": {
-    target: "http://localhost:5080",
-    configure(proxy) {
-      proxy.prependListener("error", (_error, _request, response) => {
-        if (response instanceof ServerResponse && !response.headersSent) {
-          response.writeHead(502).end();
-        }
-      });
-    },
-  } } },
+  plugins: [protoAssets(), gameAssets()],
+  server: {
+    port: 5173,
+    open: "/",
+    proxy: { "/api": {
+      target: "http://localhost:5080",
+      configure(proxy) {
+        proxy.prependListener("error", (_error, _request, response) => {
+          if (response instanceof ServerResponse && !response.headersSent) {
+            response.writeHead(502).end();
+          }
+        });
+      },
+    } },
+  },
+  // Analyse index.html dès le démarrage : sinon Vite découvre les modules Babylon en cours de
+  // route, les ré-optimise, et un onglet déjà ouvert reçoit du HTML à la place des shaders.
+  optimizeDeps: { entries: ["index.html"] },
 });

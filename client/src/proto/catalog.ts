@@ -28,9 +28,9 @@ export const VILLAGER_FILE = "personnages/villageois-base-jeu.glb";
 export const VILLAGERS = { start: 4, perHouse: 3, max: 40 };
 /**
  * Île chargée par défaut, chemin relatif à art/exports/. Pour en essayer une autre sans toucher
- * au code : ajouter ?ile=chemin/vers/ile.glb à l'adresse (ex. proto.html?ile=ile-a-grande/ile.glb).
+ * au code : ajouter ?ile=chemin/vers/ile.glb à l'adresse (ex. /?ile=ile-a-travail/ile-a-texturee.glb).
  */
-export const ISLAND_FILE = "ile-a-travail/ile-a-texturee.glb";
+export const ISLAND_FILE = "ile-a-travail/ile-a-v2.glb";
 
 export function islandFileFromUrl(): string {
   const asked = new URLSearchParams(window.location.search).get("ile");
