@@ -1,0 +1,16 @@
+* { box-sizing: border-box; }
+html, body, #root { margin: 0; height: 100%; overflow: hidden; background: #122631; color: #f6f3e2; font-family: system-ui, sans-serif; }
+.proto { position: relative; height: 100%; }
+.proto canvas { display: block; width: 100%; height: 100%; touch-action: none; outline: none; }
+.hud { position: absolute; top: 12px; left: 12px; max-width: min(560px, calc(100% - 24px)); padding: 10px 14px; border-radius: 10px; background: rgba(10, 28, 36, .72); pointer-events: none; }
+.hud h1 { margin: 0 0 4px; font: 600 18px Georgia, serif; }
+.hud p { margin: 2px 0; font-size: 14px; }
+.hud .help { opacity: .7; font-size: 12px; }
+.hud .error { color: #ffb4a8; }
+.menu { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; max-width: calc(100% - 24px); padding: 10px; border-radius: 14px; background: rgba(10, 28, 36, .78); }
+.menu button { --accent: #7fe6ff; min-width: 120px; padding: 10px 14px; border: 2px solid var(--accent); border-radius: 10px; background: rgba(255, 255, 255, .06); color: inherit; font: 600 14px system-ui, sans-serif; cursor: pointer; }
+.menu button:hover:not(:disabled) { background: rgba(255, 255, 255, .14); }
+.menu button[aria-pressed="true"] { background: var(--accent); color: #10232b; }
+.menu button:disabled { opacity: .45; cursor: default; }
+.menu button.secondary { --accent: #9aa7ad; min-width: 0; }
+.menu .count { padding: 0 6px; font-size: 13px; opacity: .8; }
