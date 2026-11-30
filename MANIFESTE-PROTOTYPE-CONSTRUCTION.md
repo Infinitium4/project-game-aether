@@ -27,6 +27,10 @@ pas de sauvegarde.
 8. **Décor** : ciel en dégradé avec halo de soleil, l'île flotte au-dessus d'une **mer de nuages
    animée** (elle glisse et se déforme lentement) qui se fond dans l'horizon, et une vingtaine de
    nuages qui dérivent autour et sous l'île sans gêner la construction.
+9. **Îles lointaines** : 17 îles réparties sur trois anneaux (environ 420, 750 et 1 200 m), à
+   différentes hauteurs, qui tournent et flottent très lentement et s'estompent dans la brume.
+   Les GLB déposés dans `art/exports/decor/` sont utilisés automatiquement ; en attendant, ce sont
+   des copies réduites de l'île A et des îlots provisoires construits dans le code.
 
 ## Comment le lancer (Windows)
 
@@ -69,11 +73,12 @@ page et ses propres fichiers. `main.tsx` et `scene.ts` ne sont pas modifiés.
 | Fichier | Rôle |
 |---|---|
 | `client/proto.html` | page du prototype |
-| `client/vite.proto.config.ts` | serveur dédié (port 5174) qui sert les GLB de `art/exports/` sous `/proto-assets/` |
+| `client/vite.proto.config.ts` | serveur dédié (port 5174) qui sert les GLB de `art/exports/` sous `/proto-assets/` et la liste des îles de décor |
 | `client/src/proto/catalog.ts` | liste des bâtiments, réglages (durée du chantier, nombre de villageois) |
 | `client/src/proto/placement.ts` | règles : aimantation, un bâtiment par emplacement (sans Babylon) |
 | `client/src/proto/buildScene.ts` | scène Babylon : île, caméra, lumières, fantôme, chantier |
 | `client/src/proto/backdrop.ts` | décor : ciel, mer de nuages animée, nuages qui dérivent |
+| `client/src/proto/distantIslands.ts` | îles lointaines (pack `art/exports/decor/` ou îles provisoires) |
 | `client/src/proto/villagers.ts` | villageois : marche, pauses, animations, obstacles |
 | `client/src/proto/main.tsx`, `proto.css` | interface (menu, compteurs) |
 | `client/tests/placement.test.ts` | tests des règles de placement |

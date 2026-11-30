@@ -25,6 +25,7 @@ import { Scene } from "@babylonjs/core/scene";
 import { ASSET_ROOT, BUILD_SECONDS, BUILDINGS, ISLAND_FILE, VILLAGER_FILE, VILLAGERS, type BuildingType } from "./catalog";
 import { VillagerCrowd, type Circle } from "./villagers";
 import { createBackdrop } from "./backdrop";
+import { createDistantIslands } from "./distantIslands";
 import { Placement, type Slot } from "./placement";
 
 export interface ProtoCallbacks {
@@ -143,6 +144,10 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
   const island = await LoadAssetContainerAsync(ASSET_ROOT + ISLAND_FILE, scene);
   if (signal.aborted) throw new DOMException("annulé", "AbortError");
   island.addAllToScene();
+  // Îles lointaines en tâche de fond : le jeu est jouable sans attendre.
+  void createDistantIslands(scene, { assetRoot: ASSET_ROOT, islandA: island }).then(d => {
+    if (signal.aborted) d.dispose(); else disposers.push(() => d.dispose());
+  }).catch(e => console.warn("Îles lointaines indisponibles :", e));
   const groundMeshes = new Set<AbstractMesh>(island.meshes.filter(m => m.getTotalVertices() > 0));
   groundMeshes.forEach(m => { m.receiveShadows = true; });
 
