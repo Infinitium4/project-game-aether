@@ -15,3 +15,6 @@ Exemple de manifeste
 Depuis la racine, installer les dépendances avec 
 pm ci --prefix tools/dev, puis exécuter 
 ode tools/dev/validate-assets.mjs assets/islands/ile-demonstration.json. Le contrôle porte sur les valeurs déclarées dans le JSON. Mesurer séparément le GLB dans Blender et dans le visualiseur.
+
+Depuis la racine, la commande 
+ode tools/dev/check-deliveries.mjs vérifie chaque paire GLB/JSON, le chemin, la structure glTF et la concordance des nombres de triangles et de matériaux. Elle est exécutée en intégration continue. Le cadrage, le pivot et la qualité visuelle restent à inspecter dans le visualiseur.
