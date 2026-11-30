@@ -79,7 +79,9 @@ function placeholderIsland(scene: Scene, name: string, mats: Record<string, Stan
   return root;
 }
 
-export async function createDistantIslands(scene: Scene, opts: { assetRoot: string; islandA: AssetContainer }) {
+export async function createDistantIslands(scene: Scene, opts: { assetRoot: string; islandA: AssetContainer; homeRadius?: number }) {
+  // Une île du joueur plus grande repousse les îles lointaines d'autant.
+  const push = Math.max(1, (opts.homeRadius ?? 90) / 90);
   const floating: Floating[] = [];
   const containers: AssetContainer[] = [];
   const mats = {
@@ -106,7 +108,7 @@ export async function createDistantIslands(scene: Scene, opts: { assetRoot: stri
     const offset = rand(0, Math.PI * 2);
     for (let i = 0; i < ring.count; i++) {
       const a = offset + (i / ring.count) * Math.PI * 2 + rand(-0.25, 0.25);
-      const d = ring.distance * rand(0.85, 1.15);
+      const d = ring.distance * push * rand(0.85, 1.15);
       const name = `ile-lointaine-${++index}`;
       let node: TransformNode;
       if (containers.length > 0) {

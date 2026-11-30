@@ -34,6 +34,17 @@ pas de sauvegarde.
    distance. Tout GLB ajouté dans ce dossier est pris en compte automatiquement. Sans ce dossier,
    le prototype utilise des copies réduites de l'île A et des îlots provisoires construits dans le code.
 
+10. **Emplacements de tailles différentes** : chaque ancre `BUILD_xx` peut avoir son propre rayon
+    (`extras.radius` dans Blender). Chaque bâtiment demande un rayon minimum (maison 5 m,
+    mine 8 m, ferme 9 m, hôtel de ville 11 m, réglable dans `catalog.ts`) : le fantôme ne
+    s'aimante que sur les emplacements assez grands, les autres s'affichent en gris. Si l'île n'a
+    aucun emplacement assez grand pour un bâtiment, il est accepté partout et déborde.
+11. **Changer d'île sans toucher au code** : ajouter `?ile=chemin/vers/ile.glb` à l'adresse
+    (chemin relatif à `art/exports/`), par exemple
+    `http://localhost:5174/proto.html?ile=ile-a-grande/ile-a-grande.glb`. La caméra, la zone de
+    déplacement, la promenade des villageois, la mer de nuages et les îles lointaines s'adaptent à
+    la taille de l'île. Pour changer l'île par défaut : `ISLAND_FILE` dans `catalog.ts`.
+
 ## Comment le lancer (Windows)
 
 1. Ouvrir un terminal dans `client/`.
@@ -59,9 +70,9 @@ les trouver. Sinon, définir la variable `AETHER_ART_DIR` vers ce dossier `art/e
 
 ## Ce qui ne marche pas encore
 
-- Les emplacements font 5,6 m de rayon : les maisons tiennent, mais l'hôtel de ville, la ferme et
-  la mine débordent sur les chemins. On les laisse déborder. Il faudra agrandir les emplacements
-  de l'île ou réduire ces bâtiments.
+- Sur l'île A actuelle, les 8 emplacements font tous 5,6 m : seules les maisons y tiennent
+  vraiment ; l'hôtel de ville, la ferme et la mine débordent. Une île agrandie avec des
+  emplacements de tailles différentes est en préparation côté art.
 - Les buissons bas et les fleurs ne bloquent pas les villageois.
 - Pas de ressources, de coût, de durée de construction réelle, de sauvegarde ni de serveur.
 - Testé dans Chromium (rendu logiciel) et compilation vérifiée ; pas mesuré sur une vraie carte
@@ -89,7 +100,7 @@ page et ses propres fichiers. `main.tsx` et `scene.ts` ne sont pas modifiés.
 ## Vérifications faites
 
 - `npm.cmd run build` (compilation du client principal) : passe.
-- `npm.cmd run test:proto` : 6 tests sur 6 passent (Node 22.18 ou plus récent).
+- `npm.cmd run test:proto` : 8 tests sur 8 passent (Node 22.18 ou plus récent).
 - Scénario automatique dans un navigateur : pose de 4 bâtiments, refus d'un emplacement déjà
   pris, « Vider l'île », animations `walk`/`idle` qui se déclenchent, et 75 s de promenade
   simulée avec 12 villageois et 4 bâtiments sans qu'aucun n'entre dans un obstacle ni ne flotte.

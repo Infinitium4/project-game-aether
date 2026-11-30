@@ -22,7 +22,7 @@ import { PointerEventTypes } from "@babylonjs/core/Events/pointerEvents";
 import { KeyboardEventTypes } from "@babylonjs/core/Events/keyboardEvents";
 import "@babylonjs/core/Culling/ray";
 import { Scene } from "@babylonjs/core/scene";
-import { ASSET_ROOT, BUILD_SECONDS, BUILDINGS, ISLAND_FILE, VILLAGER_FILE, VILLAGERS, type BuildingType } from "./catalog";
+import { ASSET_ROOT, BUILD_SECONDS, BUILDINGS, islandFileFromUrl, VILLAGER_FILE, VILLAGERS, type BuildingType } from "./catalog";
 import { VillagerCrowd, type Circle } from "./villagers";
 import { createBackdrop } from "./backdrop";
 import { createDistantIslands } from "./distantIslands";
@@ -47,6 +47,7 @@ const COLORS = {
   target: Color3.FromHexString("#ffd75e"),
   valid: Color3.FromHexString("#6dff8a"),
   invalid: Color3.FromHexString("#ff5a4f"),
+  tooSmall: Color3.FromHexString("#8a96a0"),
 };
 
 function flatMaterial(name: string, scene: Scene, color: Color3, alpha: number) {
@@ -88,6 +89,14 @@ function createRing(name: string, scene: Scene, radius: number) {
 
 type Ring = ReturnType<typeof createRing>;
 
+/** Sol où les villageois marchent : la roche de l'île (nom « island_stone »), sinon tout sauf
+ * l'eau, la végétation et les cristaux. */
+function groundForVillagers(meshes: AbstractMesh[]) {
+  const stone = meshes.filter(m => m.name.includes("island_stone"));
+  if (stone.length > 0) return stone;
+  return meshes.filter(m => m.getTotalVertices() > 0 && !/river|spring|waterfall|foliage|crystal/i.test(m.name));
+}
+
 export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallbacks, signal: AbortSignal): Promise<ProtoController> {
   const engine = new Engine(canvas, true, { stencil: true, preserveDrawingBuffer: true });
   const scene = new Scene(engine);
@@ -114,11 +123,13 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
   camera.minZ = 0.5;
   camera.maxZ = 6000;
   camera.attachControl(canvas, true);
-  const MAX_PAN = 110;
+  // Zone où le centre de la vue peut aller (ajustée à la taille de l'île une fois chargée).
+  const panArea = { x: 0, z: 0, r: 110 };
   scene.onBeforeRenderObservable.add(() => {
     const t = camera.target;
-    const d = Math.hypot(t.x, t.z);
-    if (d > MAX_PAN) camera.target.set(t.x * MAX_PAN / d, 0, t.z * MAX_PAN / d);
+    const dx = t.x - panArea.x, dz = t.z - panArea.z;
+    const d = Math.hypot(dx, dz);
+    if (d > panArea.r) camera.target.set(panArea.x + dx * panArea.r / d, 0, panArea.z + dz * panArea.r / d);
     else if (t.y !== 0) camera.target.y = 0;
   });
 
@@ -141,13 +152,15 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
 
   // --- Île A et ses emplacements ---------------------------------------------------------
   cb.onStatus("Chargement de l'île…");
-  const island = await LoadAssetContainerAsync(ASSET_ROOT + ISLAND_FILE, scene);
+  const islandFile = islandFileFromUrl();
+  let island: AssetContainer;
+  try {
+    island = await LoadAssetContainerAsync(ASSET_ROOT + islandFile, scene);
+  } catch {
+    throw new Error(`île introuvable ou illisible : art/exports/${islandFile}`);
+  }
   if (signal.aborted) throw new DOMException("annulé", "AbortError");
   island.addAllToScene();
-  // Îles lointaines en tâche de fond : le jeu est jouable sans attendre.
-  void createDistantIslands(scene, { assetRoot: ASSET_ROOT, islandA: island }).then(d => {
-    if (signal.aborted) d.dispose(); else disposers.push(() => d.dispose());
-  }).catch(e => console.warn("Îles lointaines indisponibles :", e));
   const groundMeshes = new Set<AbstractMesh>(island.meshes.filter(m => m.getTotalVertices() > 0));
   groundMeshes.forEach(m => { m.receiveShadows = true; });
 
@@ -157,17 +170,36 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
     .map(n => {
       n.computeWorldMatrix(true);
       const p = n.getAbsolutePosition();
+      // Chaque ancre peut avoir son propre rayon (extras.radius dans Blender), sinon 5,6 m.
       const radius = Number(n.metadata?.gltf?.extras?.radius) || 5.6;
       return { id: n.name, x: p.x, z: p.z, radius, y: p.y } as Slot & { y: number };
     });
-  if (slots.length === 0) throw new Error("Aucun emplacement BUILD_xx trouvé dans l'île.");
+  if (slots.length === 0) throw new Error(`aucun emplacement BUILD_xx dans art/exports/${islandFile}`);
   const slotY = new Map(slots.map(s => [s.id, (s as Slot & { y: number }).y]));
   const placement = new Placement(slots);
 
   // Cadre la caméra sur le quartier constructible.
   const center = slots.reduce((c, s) => c.addInPlace(new Vector3(s.x / slots.length, 0, s.z / slots.length)), Vector3.Zero());
+  const spread = Math.max(...slots.map(s => Math.hypot(s.x - center.x, s.z - center.z) + s.radius));
+  const islandBox = island.meshes.reduce((box, m) => {
+    if (m.getTotalVertices() === 0) return box;
+    m.computeWorldMatrix(true);
+    const b = m.getBoundingInfo().boundingBox;
+    return { min: Vector3.Minimize(box.min, b.minimumWorld), max: Vector3.Maximize(box.max, b.maximumWorld) };
+  }, { min: new Vector3(Infinity, Infinity, Infinity), max: new Vector3(-Infinity, -Infinity, -Infinity) });
+  const islandRadius = Math.max(islandBox.max.x - islandBox.min.x, islandBox.max.z - islandBox.min.z) / 2;
   camera.setTarget(center);
-  camera.radius = 105;
+  camera.radius = Math.min(Math.max(spread * 2.3, 90), 300);
+  camera.upperRadiusLimit = Math.max(260, islandRadius * 2.6);
+  panArea.x = (islandBox.min.x + islandBox.max.x) / 2;
+  panArea.z = (islandBox.min.z + islandBox.max.z) / 2;
+  panArea.r = islandRadius * 0.85;
+  backdrop.setSeaLevel(islandBox.min.y - 40);
+
+  // Îles lointaines en tâche de fond : le jeu est jouable sans attendre.
+  void createDistantIslands(scene, { assetRoot: ASSET_ROOT, islandA: island, homeRadius: islandRadius }).then(d => {
+    if (signal.aborted) d.dispose(); else disposers.push(() => d.dispose());
+  }).catch(e => console.warn("Îles lointaines indisponibles :", e));
 
   const slotRings = new Map<string, Ring>();
   for (const s of slots) {
@@ -258,6 +290,12 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
   let ghostToken = 0;
   let rotation = 0;
   let target: Slot | undefined;
+  /** Rayon d'emplacement exigé pour le bâtiment choisi. Si aucun emplacement de l'île ne suffit,
+   * on accepte n'importe lequel (le bâtiment déborde) pour ne pas bloquer le prototype. */
+  function need() {
+    if (!selected) return 0;
+    return placement.anySlotFits(selected.slotRadius) ? selected.slotRadius : 0;
+  }
   const ghostRing = createRing("emprise-fantome", scene, 1);
   ghostRing.root.setEnabled(false);
 
@@ -268,6 +306,7 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
       ring.root.setEnabled(free);
       if (!free) continue;
       if (s === target) ring.setColor(COLORS.target, 0.3);
+      else if (selected && !placement.fits(s, need())) ring.setColor(COLORS.tooSmall, 0.05); // trop petit
       else ring.setColor(COLORS.free, selected ? 0.2 : 0.08);
     }
   }
@@ -282,7 +321,9 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
     ghostRing.root.setEnabled(false);
     refreshSlotRings();
     if (!selected) { cb.onStatus("Choisis un bâtiment dans le menu."); return; }
-    cb.onStatus(`${selected.label} : vise un cercle bleu et clique pour construire. R pour tourner, Échap pour annuler.`);
+    cb.onStatus(need() === 0
+      ? `${selected.label} : aucun emplacement assez grand sur cette île, il débordera. Vise un cercle bleu et clique. R pour tourner, Échap pour annuler.`
+      : `${selected.label} : vise un cercle bleu (les gris sont trop petits) et clique pour construire. R pour tourner, Échap pour annuler.`);
     const g = await spawn(selected.file, "fantome");
     if (token !== ghostToken || scene.isDisposed) { g.dispose(); return; }
     meshesOf(g).forEach(m => { m.isPickable = false; m.visibility = 0.55; });
@@ -305,7 +346,7 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
     if (!ghost || !selected) return;
     const p = pointOnIsland();
     if (!p) { ghost.setEnabled(false); ghostRing.root.setEnabled(false); return; }
-    target = placement.nearestFreeSlot(p.x, p.z);
+    target = placement.nearestFreeSlot(p.x, p.z, need());
     const pos = target ? new Vector3(target.x, slotY.get(target.id)!, target.z) : p;
     ghost.setEnabled(true);
     ghost.position.copyFrom(pos);
@@ -323,7 +364,7 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
     if (button === 2) { void select(undefined); return; }
     if (button !== 0 || !selected) return;
     updateGhost();
-    if (!target) { cb.onStatus("Ici ce n'est pas un emplacement libre : vise un cercle bleu."); return; }
+    if (!target) { cb.onStatus("Ici ce n'est pas un emplacement libre et assez grand : vise un cercle bleu."); return; }
     const slot = target;
     if (!placement.place(slot.id, selected.id)) return;
     cb.onStatus(`${selected.label} en chantier sur ${slot.id}…`);
@@ -368,10 +409,10 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
   // --- Villageois -----------------------------------------------------------------------------
   const staticBlockers = island.meshes.filter(m => /foliage|crystals/.test(m.name));
   const crowd = new VillagerCrowd(scene, {
-    ground: island.meshes.filter(m => m.name.includes("island_stone")),
+    ground: groundForVillagers(island.meshes),
     water: island.meshes.filter(m => /river|spring/.test(m.name)),
     center,
-    roamRadius: 45,
+    roamRadius: spread + 20,
     pointsOfInterest: () => slots.map(s => new Vector3(s.x, slotY.get(s.id)!, s.z)).concat(center),
     obstacles: () => [...obstacles.values()],
     blockers: () => staticBlockers.concat(...buildingBlockers.values()),

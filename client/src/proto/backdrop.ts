@@ -177,6 +177,7 @@ export function createBackdrop(scene: Scene, sunDirection: Vector3) {
     puffs.push(puff);
   }
 
+  let floorY = BACKDROP.seaLevel;
   let time = 0;
   const obs = scene.onBeforeRenderObservable.add(() => {
     const dt = Math.min(scene.getEngine().getDeltaTime() / 1000, 0.1);
@@ -192,11 +193,18 @@ export function createBackdrop(scene: Scene, sunDirection: Vector3) {
       const r = Math.hypot(p.position.x, p.position.z);
       if (r > LIMIT) { p.position.x *= -0.98; p.position.z *= -0.98; }
       // Éviter qu'un nuage traverse l'île : on le repousse sous elle.
-      if (r < 140 && p.position.y > -115) p.position.y = -120;
+      if (r < 140 && p.position.y > floorY + 35 && p.position.y < 0) p.position.y = floorY + 30;
     }
   });
 
   return {
+    /** Place la mer de nuages sous l'île (à appeler une fois l'île chargée). */
+    setSeaLevel(y: number) {
+      const dy = y - sea.position.y;
+      sea.position.y = y;
+      puffs.forEach(p => { if (p.position.y < -60) p.position.y += dy; });
+      floorY = y;
+    },
     dispose() {
       scene.onBeforeRenderObservable.remove(obs);
       [sky, sea, ...puffs].forEach(m => m.dispose(false, true));
