@@ -22,7 +22,8 @@ import { PointerEventTypes } from "@babylonjs/core/Events/pointerEvents";
 import { KeyboardEventTypes } from "@babylonjs/core/Events/keyboardEvents";
 import "@babylonjs/core/Culling/ray";
 import { Scene } from "@babylonjs/core/scene";
-import { ASSET_ROOT, BUILD_SECONDS, BUILDINGS, ISLAND_FILE, type BuildingType } from "./catalog";
+import { ASSET_ROOT, BUILD_SECONDS, BUILDINGS, ISLAND_FILE, VILLAGER_FILE, VILLAGERS, type BuildingType } from "./catalog";
+import { VillagerCrowd, type Circle } from "./villagers";
 import { Placement, type Slot } from "./placement";
 
 export interface ProtoCallbacks {
@@ -30,6 +31,7 @@ export interface ProtoCallbacks {
   onPlacedCount: (count: number, total: number) => void;
   onReady: () => void;
   onSelectionChange: (id: string | undefined) => void;
+  onVillagers: (count: number) => void;
 }
 
 export interface ProtoController {
@@ -201,6 +203,8 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
   }
 
   const placed: TransformNode[] = [];
+  /** Emprise au sol des bâtiments posés, que les villageois contournent. */
+  const obstacles = new Map<string, Circle>();
   const timers = new Set<number>();
   disposers.push(() => timers.forEach(t => window.clearTimeout(t)));
 
@@ -211,6 +215,7 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
     site.rotation.y = rotation;
     meshesOf(site).forEach(m => { m.isPickable = false; shadows.addShadowCaster(m); });
     placed.push(site);
+    obstacles.set(slot.id, { x: slot.x, z: slot.z, r: Math.max(slot.radius * 0.8, footprintRadius(site) * 0.7) });
     const timer = window.setTimeout(async () => {
       timers.delete(timer);
       if (site.isDisposed()) return;
@@ -222,6 +227,11 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
       placed[placed.indexOf(site)] = done;
       site.dispose();
       cb.onStatus(`${type.label} terminée sur ${slot.id}.`);
+      if (type.id === "maison") {
+        const room = Math.max(0, VILLAGERS.max - crowd.count);
+        crowd.spawn(Math.min(VILLAGERS.perHouse, room), done.position);
+        cb.onVillagers(crowd.count);
+      }
     }, BUILD_SECONDS * 1000);
     timers.add(timer);
   }
@@ -332,8 +342,31 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
       },
       slotIds: slots.map(s => s.id),
       meshCount: () => scene.meshes.length,
+      villagerCount: () => crowd.count,
     };
   }
+
+  // --- Villageois -----------------------------------------------------------------------------
+  const crowd = new VillagerCrowd(scene, {
+    ground: island.meshes.filter(m => m.name.includes("island_stone")),
+    water: island.meshes.filter(m => /river|spring/.test(m.name)),
+    center,
+    roamRadius: 45,
+    pointsOfInterest: () => slots.map(s => new Vector3(s.x, slotY.get(s.id)!, s.z)).concat(center),
+    obstacles: () => [...obstacles.values()],
+    shadows,
+  });
+  disposers.push(() => crowd.dispose());
+  try {
+    await crowd.load(ASSET_ROOT + VILLAGER_FILE);
+    if (signal.aborted) throw new DOMException("annulé", "AbortError");
+    crowd.spawn(VILLAGERS.start);
+  } catch (e) {
+    if (signal.aborted) throw e;
+    console.warn("Villageois indisponibles :", e);
+  }
+  cb.onVillagers(crowd.count);
+  scene.onBeforeRenderObservable.add(() => crowd.update(engine.getDeltaTime() / 1000));
 
   refreshSlotRings();
   cb.onPlacedCount(0, slots.length);
@@ -346,6 +379,7 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
       timers.forEach(t => window.clearTimeout(t));
       timers.clear();
       placed.splice(0).forEach(n => n.dispose());
+      obstacles.clear();
       placement.clear();
       cb.onPlacedCount(0, slots.length);
       refreshSlotRings();

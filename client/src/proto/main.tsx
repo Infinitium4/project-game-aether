@@ -12,6 +12,7 @@ function Prototype() {
   const [ready, setReady] = useState(false);
   const [selected, setSelected] = useState<string>();
   const [count, setCount] = useState({ placed: 0, total: 0 });
+  const [villagers, setVillagers] = useState(0);
 
   useEffect(() => {
     const abort = new AbortController();
@@ -20,6 +21,7 @@ function Prototype() {
       onPlacedCount: (placed, total) => setCount({ placed, total }),
       onReady: () => setReady(true),
       onSelectionChange: setSelected,
+      onVillagers: setVillagers,
     }, abort.signal)
       .then(c => { if (!abort.signal.aborted) controller.current = c; })
       .catch(e => { if (!abort.signal.aborted) setError(`Impossible de charger le prototype : ${e?.message ?? e}`); });
@@ -43,7 +45,7 @@ function Prototype() {
             {b.label}
           </button>
         ))}
-        <span className="count">{count.placed} / {count.total} emplacements</span>
+        <span className="count">{count.placed} / {count.total} emplacements · {villagers} villageois</span>
         <button className="secondary" disabled={!ready || count.placed === 0} onClick={() => controller.current?.clearIsland()}>Vider l'île</button>
       </nav>
     </main>
