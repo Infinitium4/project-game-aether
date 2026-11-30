@@ -11,7 +11,7 @@ import { HemisphericLight } from "@babylonjs/core/Lights/hemisphericLight";
 import { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
 import "@babylonjs/core/Lights/Shadows/shadowGeneratorSceneComponent";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
-import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
+import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { Plane } from "@babylonjs/core/Maths/math.plane";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
@@ -24,6 +24,7 @@ import "@babylonjs/core/Culling/ray";
 import { Scene } from "@babylonjs/core/scene";
 import { ASSET_ROOT, BUILD_SECONDS, BUILDINGS, ISLAND_FILE, VILLAGER_FILE, VILLAGERS, type BuildingType } from "./catalog";
 import { VillagerCrowd, type Circle } from "./villagers";
+import { createBackdrop } from "./backdrop";
 import { Placement, type Slot } from "./placement";
 
 export interface ProtoCallbacks {
@@ -96,7 +97,6 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
   };
   signal.addEventListener("abort", dispose, { once: true });
 
-  scene.clearColor = new Color4(0.55, 0.78, 0.9, 1);
   scene.ambientColor = new Color3(0.3, 0.3, 0.3);
 
   // Caméra de jeu : vue plongeante, angle limité, zoom et déplacement bornés.
@@ -111,7 +111,7 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
   camera.angularSensibilityX = 2500;
   camera.angularSensibilityY = 2500;
   camera.minZ = 0.5;
-  camera.maxZ = 2000;
+  camera.maxZ = 6000;
   camera.attachControl(canvas, true);
   const MAX_PAN = 110;
   scene.onBeforeRenderObservable.add(() => {
@@ -127,6 +127,8 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
   const sun = new DirectionalLight("soleil", new Vector3(-0.45, -1, 0.55), scene);
   sun.position = new Vector3(90, 200, -110);
   sun.intensity = 2.4;
+  const backdrop = createBackdrop(scene, sun.direction);
+  disposers.push(() => backdrop.dispose());
   const shadows = new ShadowGenerator(2048, sun);
   shadows.usePercentageCloserFiltering = true;
   shadows.bias = 0.002;
