@@ -27,10 +27,12 @@ pas de sauvegarde.
 8. **Décor** : ciel en dégradé avec halo de soleil, l'île flotte au-dessus d'une **mer de nuages
    animée** (elle glisse et se déforme lentement) qui se fond dans l'horizon, et une vingtaine de
    nuages qui dérivent autour et sous l'île sans gêner la construction.
-9. **Îles lointaines** : 17 îles réparties sur trois anneaux (environ 420, 750 et 1 200 m), à
-   différentes hauteurs, qui tournent et flottent très lentement et s'estompent dans la brume.
-   Les GLB déposés dans `art/exports/decor/` sont utilisés automatiquement ; en attendant, ce sont
-   des copies réduites de l'île A et des îlots provisoires construits dans le code.
+9. **Îles lointaines** : 18 îles réparties sur trois anneaux (environ 380, 650 et 1 000 m), à
+   différentes hauteurs, tailles et rotations, qui tournent et flottent très lentement et
+   s'estompent dans la brume. Elles utilisent les 5 îles de décor de `art/exports/decor/`
+   (arbre géant, falaises et arche, cascade, îlot de cristaux, îlot à tour), agrandies selon la
+   distance. Tout GLB ajouté dans ce dossier est pris en compte automatiquement. Sans ce dossier,
+   le prototype utilise des copies réduites de l'île A et des îlots provisoires construits dans le code.
 
 ## Comment le lancer (Windows)
 

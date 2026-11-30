@@ -109,8 +109,8 @@ export function createBackdrop(scene: Scene, sunDirection: Vector3) {
   scene.clearColor = Color4.FromColor3(BACKDROP.horizon, 1);
   scene.fogMode = Scene.FOGMODE_LINEAR; // : les nuages lointains s'estompent
   scene.fogColor = BACKDROP.horizon;
-  scene.fogStart = 380;
-  scene.fogEnd = 1900;
+  scene.fogStart = 600;
+  scene.fogEnd = 2800;
 
   // --- Ciel ---------------------------------------------------------------------------------
   const sky = CreateSphere("ciel-voute", { diameter: 2, segments: 24, sideOrientation: Mesh.BACKSIDE }, scene);

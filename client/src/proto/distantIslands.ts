@@ -13,13 +13,16 @@ import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { Scene } from "@babylonjs/core/scene";
 
-/** Disposition : chaque anneau a une distance (m), un nombre d'îles et une taille relative. */
+/** Disposition : chaque anneau a une distance (m), un nombre d'îles, leur largeur à l'écran (m)
+ * et leur hauteur. Les modèles sont agrandis pour atteindre cette largeur (petits îlots : moitié). */
 export const DISTANT_ISLANDS = {
   rings: [
-    { distance: 420, count: 4, scale: [0.3, 0.45], height: [-110, -50] },
-    { distance: 750, count: 6, scale: [0.4, 0.7], height: [-100, 10] },
-    { distance: 1200, count: 7, scale: [0.6, 1.0], height: [-70, 110] },
+    { distance: 380, count: 5, size: [45, 80], height: [-110, -50] },
+    { distance: 650, count: 6, size: [70, 130], height: [-100, 10] },
+    { distance: 1000, count: 7, size: [110, 200], height: [-70, 110] },
   ],
+  /** Largeur (m) en dessous de laquelle un modèle est considéré comme un îlot. */
+  isletWidth: 30,
   /** Rotation propre de chaque île (radians/s) et vitesse de flottement. */
   spin: 0.004,
   bob: 0.6,
@@ -107,7 +110,8 @@ export async function createDistantIslands(scene: Scene, opts: { assetRoot: stri
       const name = `ile-lointaine-${++index}`;
       let node: TransformNode;
       if (containers.length > 0) {
-        const c = containers[index % containers.length];
+        // Mélange les modèles pour qu'un même modèle ne revienne pas côte à côte.
+        const c = containers[(index * 2) % containers.length];
         node = new TransformNode(name, scene);
         c.instantiateModelsToScene(n => `${name}-${n}`, false).rootNodes.forEach(r => { r.parent = node; });
       } else if (index % 3 === 0) {
@@ -118,8 +122,10 @@ export async function createDistantIslands(scene: Scene, opts: { assetRoot: stri
         node = placeholderIsland(scene, name, mats);
       }
       node.getChildMeshes(false).forEach((m: AbstractMesh) => { m.isPickable = false; });
-      const s = rand(ring.scale[0], ring.scale[1]);
-      node.scaling.setAll(s);
+      const { min, max } = node.getHierarchyBoundingVectors(true);
+      const width = Math.max(max.x - min.x, max.z - min.z, 1);
+      const target = rand(ring.size[0], ring.size[1]) * (width < DISTANT_ISLANDS.isletWidth ? 0.5 : 1);
+      node.scaling.setAll(target / width);
       node.position.set(Math.cos(a) * d, rand(ring.height[0], ring.height[1]), Math.sin(a) * d);
       node.rotation.y = rand(0, Math.PI * 2);
       floating.push({ node, baseY: node.position.y, phase: rand(0, Math.PI * 2), spin: DISTANT_ISLANDS.spin * rand(-1, 1) });
