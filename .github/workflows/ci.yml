@@ -10,6 +10,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - run: npm ci --prefix tools/dev
+      - run: node --test tools/dev/assets.test.mjs
       - run: docker compose up -d --build --wait
       - run: curl --retry 15 --retry-all-errors --retry-delay 2 --fail http://localhost:8080/api/ready
       - run: node --test tools/dev/health.test.mjs

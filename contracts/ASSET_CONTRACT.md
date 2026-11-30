@@ -9,3 +9,9 @@ Exemple de manifeste
 ```json
 {"version":1,"family":"islands","id":"ile-demonstration","triangles":12500,"materials":3,"blender":"5.0","credits":"Modèle et textures originaux"}
 ```
+
+## Vérifier un manifeste
+
+Depuis la racine, installer les dépendances avec 
+pm ci --prefix tools/dev, puis exécuter 
+ode tools/dev/validate-assets.mjs assets/islands/ile-demonstration.json. Le contrôle porte sur les valeurs déclarées dans le JSON. Mesurer séparément le GLB dans Blender et dans le visualiseur.
