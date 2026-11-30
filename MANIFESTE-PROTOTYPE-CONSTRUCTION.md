@@ -12,7 +12,7 @@ pas de sauvegarde.
    soleil et des ombres sous les bâtiments.
 2. **Caméra de jeu en vue plongeante**, cadrée sur le quartier constructible. On peut tourner,
    se déplacer et zoomer, dans des limites qui empêchent de passer sous l'île ou de la perdre de vue.
-3. **Menu de construction** en bas de l'écran : Maison, Ferme, Mine de cristal, Hôtel de ville.
+3. **Menu de construction** en bas de l'écran : Maison, Ferme, Mine de cristal, Port aérien, Hôtel de ville.
 4. **Fantôme du bâtiment** qui suit la souris. Il s'aimante sur l'emplacement libre le plus proche
    (anneau vert), ou devient rouge et transparent hors d'un emplacement. `R` le tourne de 90°.
 5. **Placement** : un clic pose le bâtiment sur un des 8 emplacements `BUILD_01` à `BUILD_08`
@@ -44,6 +44,37 @@ pas de sauvegarde.
     `http://localhost:5174/proto.html?ile=ile-a-grande/ile-a-grande.glb`. La caméra, la zone de
     déplacement, la promenade des villageois, la mer de nuages et les îles lointaines s'adaptent à
     la taille de l'île. Pour changer l'île par défaut : `ISLAND_FILE` dans `catalog.ts`.
+
+12. **Port aérien et bateaux volants** : nouveau bâtiment « Port aérien » dans le menu. Il se
+    tourne tout seul vers l'extérieur de l'île. Ses points d'amarrage sont les nœuds `DOCK_01`,
+    `DOCK_02`… du modèle. Des bateaux volants arrivent de loin en ralentissant, restent amarrés
+    12 à 22 s en se balançant, puis repartent en virant et en prenant de l'altitude ; un nouveau
+    bateau arrive quelques secondes plus tard. Les vrais modèles du fil artistique sont utilisés :
+    `art/exports/port/port.glb` et `port-chantier.glb`, et des bateaux attitrés par quai, qui
+    viennent à tour de rôle (`DOCK_01` : bateau pirate de nils, galion, pirate sombre ; `DOCK_02` :
+    caravelle ; `DOCK_03` : planeur ; réglable dans `SHIPS_BY_DOCK` de `catalog.ts`). Le bateau se place pour que son ancre de proue (`ANCHOR_mooring`) touche le
+    point d'amarrage, et les bateaux arrivent parallèles, par l'avant du port. Les animations
+    `idle` du port et des bateaux tournent en boucle. Si ces fichiers manquent, un port et un
+    bateau provisoires construits dans le code les remplacent.
+
+13. **Grille de construction (façon Clash of Clans)** : en mode construction, un quadrillage de
+    cases de 3 m s'affiche sur l'île. Chaque bâtiment occupe un carré de cases (maison 4×4,
+    ferme 6×6, mine 7×7, hôtel de ville 8×8, réglable par `cells` dans `catalog.ts`) et se cale
+    sur la grille. Rectangle vert = possible ; rouge = refusé, avec la raison : il touche un autre
+    bâtiment, trop près du bord (1 case de marge, `GRID_BORDER`), ou un pic rocheux est dans le
+    chemin. Arbres, buissons et cristaux au sol ne bloquent pas. Deux bâtiments peuvent se toucher
+    bord à bord. Le port aérien reste aimanté à son emplacement au bord (BUILD_PORT de l'île v2,
+    quais tournés vers le vide d'après `dir_vide_x/y`). Île v2 :
+    `proto.html?ile=ile-a-travail/ile-a-v2.glb`.
+14. **Vie du village** (`life.ts`) : 4 villageois au départ, +3 par maison (40 au plus). Chacun
+    a une maison (3 habitants par maison), où il rentre de temps en temps (il disparaît à la porte
+    puis ressort), et la plupart ont un métier : fermiers (3 par ferme : récoltent penchés vers le
+    sol ou arrosent avec un arrosoir, puis rapportent un panier à l'hôtel de ville), mineurs
+    (2 par mine : entrent dans la mine, ressortent avec un cristal et le posent sur le tas),
+    dockers (3 par port : quand un bateau est amarré, ils vont au bout du ponton, prennent une
+    caisse et l'empilent sur la plateforme), employé de l'hôtel de ville, et flâneurs qui discutent.
+    Chaque mine a un traîneau chargé de cristaux qui sort de la galerie, se décharge sur le tas
+    et y retourne. Objets portés, tas et traîneau sont des formes simples faites dans le code.
 
 ## Comment le lancer (Windows)
 
@@ -92,6 +123,8 @@ page et ses propres fichiers. `main.tsx` et `scene.ts` ne sont pas modifiés.
 | `client/src/proto/buildScene.ts` | scène Babylon : île, caméra, lumières, fantôme, chantier |
 | `client/src/proto/backdrop.ts` | décor : ciel, mer de nuages animée, nuages qui dérivent |
 | `client/src/proto/distantIslands.ts` | îles lointaines (pack `art/exports/decor/` ou îles provisoires) |
+| `client/src/proto/airships.ts` | bateaux volants : arrivée, amarrage, départ |
+| `client/src/proto/placeholders.ts` | port et bateau provisoires, en attendant les GLB |
 | `client/src/proto/villagers.ts` | villageois : marche, pauses, animations, obstacles |
 | `client/src/proto/main.tsx`, `proto.css` | interface (menu, compteurs) |
 | `client/tests/placement.test.ts` | tests des règles de placement |

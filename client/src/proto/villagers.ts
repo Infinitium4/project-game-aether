@@ -1,6 +1,7 @@
-// Villageois qui se promènent sur l'île : marche, pauses, visites des bâtiments.
-// Le modèle animé joue « walk » en marchant et « idle » à l'arrêt. Sans clips, la marche est
-// simulée (rebond, balancement).
+// Villageois de l'île. Chacun suit un plan (liste d'étapes : aller quelque part, travailler,
+// entrer dans un bâtiment, porter quelque chose…) fourni par la vie du village (life.ts) ; sans
+// plan, il se promène. Le modèle animé joue « walk » en marchant et « idle » à l'arrêt ; les
+// gestes de travail sont des mouvements du corps entier par-dessus « idle ».
 import type { AnimationGroup } from "@babylonjs/core/Animations/animationGroup";
 import type { AssetContainer } from "@babylonjs/core/assetContainer";
 import { LoadAssetContainerAsync } from "@babylonjs/core/Loading/sceneLoader";
@@ -12,6 +13,31 @@ import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { Scene } from "@babylonjs/core/scene";
 
 export interface Circle { x: number; z: number; r: number }
+
+/** Geste de travail joué sur place. */
+export type WorkStyle = "recolter" | "arroser" | "frapper" | "discuter";
+/** Objet porté dans les bras. */
+export type Carry = "caisse" | "cristal" | "panier" | "arrosoir";
+
+/** Une étape du plan d'un villageois. */
+export type Step =
+  | { k: "go"; to: Vector3; near?: number }
+  /** Marche en ligne droite (pontons du port), hauteur relevée sur `deck` s'il est donné. */
+  | { k: "direct"; path: Vector3[]; deck?: AbstractMesh[] }
+  | { k: "work"; t: number; style: WorkStyle; face?: Vector3 }
+  | { k: "wait"; t: number; face?: Vector3 }
+  /** Entre dans un bâtiment (disparaît) puis ressort au même endroit. */
+  | { k: "hide"; t: number }
+  | { k: "carry"; what?: Carry }
+  | { k: "call"; fn: () => void };
+
+/** Ce que la vie du village voit d'un villageois. */
+export interface VillagerInfo {
+  id: number;
+  pos: Vector3;
+  /** Libre pour la vie du village (métier, maison…). */
+  data: Record<string, unknown>;
+}
 
 export interface CrowdOptions {
   /** Sol praticable (la roche de l'île). */
@@ -27,11 +53,22 @@ export interface CrowdOptions {
   obstacles: () => Circle[];
   /** Tout ce qui bloque le passage : murs des bâtiments, arbres, cristaux. */
   blockers: () => AbstractMesh[];
+  /** Prochain plan d'un villageois qui a fini le précédent ; undefined = promenade. */
+  nextPlan?: (v: VillagerInfo) => Step[] | undefined;
+  /** Fabrique l'objet porté (caisse, cristal…). */
+  makeCarry?: (what: Carry) => TransformNode;
   shadows?: ShadowGenerator;
 }
 
-interface Villager {
+interface Villager extends VillagerInfo {
   root: TransformNode;
+  plan: Step[];
+  /** Temps passé sur l'étape en cours (s). */
+  stepTime: number;
+  carry?: { what: Carry; node: TransformNode };
+  /** Point de départ d'une marche en ligne droite. */
+  directFrom?: Vector3;
+  directIndex?: number;
   body: TransformNode;
   pos: Vector3;
   heading: number;
@@ -65,6 +102,7 @@ export class VillagerCrowd {
   private readonly ray = new Ray(Vector3.Zero(), new Vector3(0, -1, 0), 400);
   private readonly scene: Scene;
   private readonly opts: CrowdOptions;
+  private nextId = 0;
 
   constructor(scene: Scene, opts: CrowdOptions) {
     this.scene = scene;
@@ -209,6 +247,7 @@ export class VillagerCrowd {
       const heading = rand(0, Math.PI * 2);
       root.rotation.y = heading;
       const v: Villager = {
+        id: ++this.nextId, data: {}, plan: [], stepTime: 0,
         root, body, pos: spot.clone(), heading, speed: rand(0.95, 1.3), phase: rand(0, 6), wait: rand(0, 3), stuck: 0,
         idle, walk, walking: true, idleRate: rand(0.85, 1.15),
       };
@@ -232,76 +271,223 @@ export class VillagerCrowd {
     }
   }
 
+  /** Les villageois, pour la vie du village. */
+  get all(): readonly VillagerInfo[] {
+    return this.villagers;
+  }
+
+  /** Retire les n derniers villageois (maison détruite, île vidée). */
+  remove(n: number) {
+    for (const v of this.villagers.splice(Math.max(0, this.villagers.length - n))) {
+      v.carry?.node.dispose();
+      v.idle?.dispose(); v.walk?.dispose(); v.root.dispose();
+    }
+  }
+
+  /** Interrompt le plan d'un villageois (son lieu de travail a disparu…). */
+  resetPlan(v: VillagerInfo) {
+    const w = v as Villager;
+    w.plan = [];
+    w.dest = undefined;
+    w.root.setEnabled(true);
+    this.setCarry(w, undefined);
+  }
+
+  private setCarry(v: Villager, what: Carry | undefined) {
+    if (v.carry?.what === what) return;
+    v.carry?.node.dispose();
+    v.carry = undefined;
+    if (!what || !this.opts.makeCarry) return;
+    const node = this.opts.makeCarry(what);
+    node.parent = v.body;
+    // Dans les bras, devant la poitrine (le modèle regarde vers +Z).
+    node.position.set(0, what === "arrosoir" ? 0.85 : 1.0, 0.38);
+    node.getChildMeshes(false).forEach(m => { m.isPickable = false; });
+    v.carry = { what, node };
+  }
+
+  private face(v: Villager, to: Vector3 | undefined, dt: number) {
+    if (!to) return;
+    const target = Math.atan2(to.x - v.pos.x, to.z - v.pos.z);
+    const delta = Math.atan2(Math.sin(target - v.heading), Math.cos(target - v.heading));
+    v.heading += delta * Math.min(1, dt * 5);
+    v.root.rotation.y = v.heading;
+  }
+
+  /** Revient doucement à la pose debout. */
+  private relax(v: Villager) {
+    v.body.position.y *= 0.85;
+    v.body.rotation.z *= 0.85;
+    v.body.rotation.x *= 0.85;
+    if (v.carry) v.carry.node.rotation.x *= 0.85;
+  }
+
+  /** Exécute l'étape en cours du plan. Renvoie true tant que le plan occupe le villageois. */
+  private runPlan(v: Villager, dt: number): boolean {
+    if (v.plan.length === 0) {
+      const next = this.opts.nextPlan?.(v);
+      if (!next || next.length === 0) return false;
+      v.plan = next;
+      v.stepTime = 0;
+    }
+    const step = v.plan[0];
+    const done = () => { v.plan.shift(); v.stepTime = 0; v.dest = undefined; v.directFrom = undefined; };
+    v.stepTime += dt;
+    switch (step.k) {
+      case "call": step.fn(); done(); return true;
+      case "carry": this.setCarry(v, step.what); done(); return true;
+      case "hide": {
+        v.root.setEnabled(false);
+        this.setWalking(v, false);
+        if (v.stepTime >= step.t) { v.root.setEnabled(true); done(); }
+        return true;
+      }
+      case "wait":
+      case "work": {
+        this.setWalking(v, false);
+        this.face(v, step.face, dt);
+        if (step.k === "wait" || step.style === "discuter") {
+          this.relax(v);
+          if (step.k === "work") v.body.rotation.y = Math.sin(v.stepTime * 2.2 + v.phase) * 0.15;
+        } else {
+          const t = v.stepTime * 3 + v.phase;
+          if (step.style === "recolter") {
+            // Penché vers le sol, il ramasse.
+            v.body.rotation.x += (0.55 + Math.sin(t) * 0.12 - v.body.rotation.x) * Math.min(1, dt * 6);
+            v.body.position.y += (-0.18 - v.body.position.y) * Math.min(1, dt * 6);
+          } else if (step.style === "arroser") {
+            v.body.rotation.x += (0.15 - v.body.rotation.x) * Math.min(1, dt * 6);
+            if (v.carry) v.carry.node.rotation.x = 0.6 + Math.sin(t * 0.7) * 0.15;
+          } else {
+            // Coups répétés (pioche, marteau, décharger).
+            v.body.rotation.x = Math.max(0, Math.sin(t * 1.6)) * 0.45;
+          }
+        }
+        if (v.stepTime >= step.t) { v.body.rotation.y = 0; this.relax(v); done(); }
+        return true;
+      }
+      case "direct": {
+        v.directIndex ??= 0;
+        const to = step.path[v.directIndex];
+        if (!to) { v.directIndex = undefined; done(); return true; }
+        const dx = to.x - v.pos.x, dz = to.z - v.pos.z, dist = Math.hypot(dx, dz);
+        const stepLen = v.speed * dt;
+        if (dist <= stepLen) {
+          v.pos.set(to.x, to.y, to.z);
+          v.directIndex++;
+        } else {
+          v.pos.x += (dx / dist) * stepLen;
+          v.pos.z += (dz / dist) * stepLen;
+          let y: number | undefined;
+          if (step.deck) {
+            this.ray.origin.set(v.pos.x, v.pos.y + 3, v.pos.z);
+            const hit = this.ray.intersectsMeshes(step.deck, false)[0];
+            if (hit?.hit && hit.pickedPoint && hit.pickedPoint.y < v.pos.y + 1) y = hit.pickedPoint.y;
+          }
+          v.pos.y = y ?? v.pos.y + (to.y - v.pos.y) * Math.min(1, stepLen / dist);
+          const target = Math.atan2(dx, dz);
+          const delta = Math.atan2(Math.sin(target - v.heading), Math.cos(target - v.heading));
+          v.heading += delta * Math.min(1, dt * 6);
+        }
+        this.setWalking(v, true);
+        this.relax(v);
+        v.root.position.copyFrom(v.pos);
+        v.root.rotation.y = v.heading;
+        if (v.directIndex !== undefined && v.directIndex >= step.path.length) { v.directIndex = undefined; done(); }
+        return true;
+      }
+      case "go": {
+        if (!v.dest) {
+          const spot = this.walkable(step.to.x, step.to.z) ? step.to.clone() : this.nearestWalkable(step.to);
+          if (!spot) { done(); return true; }
+          spot.y = this.groundHeight(spot.x, spot.z) ?? spot.y;
+          v.dest = spot;
+        }
+        const r = this.moveToward(v, dt, step.near ?? 0.6);
+        // Arrivé, ou bloqué trop longtemps : on passe à la suite.
+        if (r === "arrived" || v.stepTime > 90 || (r === "stuck" && v.stuck > 12)) { v.stuck = 0; done(); }
+        return true;
+      }
+    }
+  }
+
   update(dt: number) {
     dt = Math.min(dt, 0.1);
     for (const v of this.villagers) {
+      if (this.runPlan(v, dt)) continue;
       if (v.wait > 0) {
         v.wait -= dt;
         this.setWalking(v, false);
-        // Au repos : se redresse doucement.
-        v.body.position.y *= 0.85;
-        v.body.rotation.z *= 0.85;
-        v.body.rotation.x *= 0.85;
+        this.relax(v);
         continue;
       }
       if (!v.dest) {
         v.dest = this.randomSpot();
         if (!v.dest) { v.wait = 1; continue; }
       }
-      const dx = v.dest.x - v.pos.x, dz = v.dest.z - v.pos.z;
-      const dist = Math.hypot(dx, dz);
-      if (dist < 0.6) {
+      const r = this.moveToward(v, dt, 0.6);
+      if (r === "arrived") {
         v.dest = undefined;
         v.wait = rand(1.5, 6); // fait une pause, regarde autour
-        continue;
+      } else if (r === "stuck" && v.stuck > 3) {
+        v.dest = undefined; v.stuck = 0; v.wait = rand(0.3, 1.2); this.setWalking(v, false);
       }
-      const step = v.speed * dt;
-      // Tout droit si possible, sinon on longe l'obstacle en tournant de plus en plus.
-      const base = Math.atan2(dx, dz);
-      let dirX = 0, dirZ = 0, ny: number | null = null;
-      for (const turn of [0, 0.4, -0.4, 0.8, -0.8, 1.3, -1.3, 1.8, -1.8]) {
-        const a = base + turn * (v.side ?? 1);
-        const cx = Math.sin(a), cz = Math.cos(a);
-        const lookX = v.pos.x + cx * 0.6, lookZ = v.pos.z + cz * 0.6;
-        if (!this.walkable(lookX, lookZ) || !this.walkable(v.pos.x + cx * step, v.pos.z + cz * step)) continue;
-        const h = this.groundHeight(v.pos.x + cx * step, v.pos.z + cz * step);
-        if (h === null || Math.abs(h - v.pos.y) > MAX_SLOPE * Math.max(step, CELL)) continue;
-        dirX = cx; dirZ = cz; ny = h;
-        break;
+    }
+  }
+
+  /** Avance d'un pas vers v.dest en contournant les obstacles. */
+  private moveToward(v: Villager, dt: number, near: number): "arrived" | "moving" | "stuck" {
+    const dest = v.dest!;
+    const dx = dest.x - v.pos.x, dz = dest.z - v.pos.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist < near) { this.setWalking(v, false); return "arrived"; }
+    const step = v.speed * dt;
+    // Tout droit si possible, sinon on longe l'obstacle en tournant de plus en plus.
+    const base = Math.atan2(dx, dz);
+    let dirX = 0, dirZ = 0, ny: number | null = null;
+    for (const turn of [0, 0.4, -0.4, 0.8, -0.8, 1.3, -1.3, 1.8, -1.8]) {
+      const a = base + turn * (v.side ?? 1);
+      const cx = Math.sin(a), cz = Math.cos(a);
+      const lookX = v.pos.x + cx * 0.6, lookZ = v.pos.z + cz * 0.6;
+      if (!this.walkable(lookX, lookZ) || !this.walkable(v.pos.x + cx * step, v.pos.z + cz * step)) continue;
+      const h = this.groundHeight(v.pos.x + cx * step, v.pos.z + cz * step);
+      if (h === null || Math.abs(h - v.pos.y) > MAX_SLOPE * Math.max(step, CELL)) continue;
+      dirX = cx; dirZ = cz; ny = h;
+      break;
+    }
+    if (ny === null) {
+      // Coincé : il essaie l'autre côté.
+      v.side = -(v.side ?? 1);
+      if (!this.walkable(v.pos.x, v.pos.z)) {
+        // Pris dans un mur (bâtiment posé sur lui) : on le sort de là.
+        const spot = this.nearestWalkable(v.pos);
+        if (spot) { v.pos.copyFrom(spot); v.root.position.copyFrom(spot); }
       }
-      if (ny === null) {
-        // Coincé : il change d'avis et va ailleurs.
-        v.side = -(v.side ?? 1);
-        if (!this.walkable(v.pos.x, v.pos.z)) {
-          // Pris dans un mur (bâtiment posé sur lui) : on le sort de là.
-          const spot = this.nearestWalkable(v.pos);
-          if (spot) { v.pos.copyFrom(spot); v.root.position.copyFrom(spot); }
-        }
-        if (++v.stuck > 3) { v.dest = undefined; v.stuck = 0; v.wait = rand(0.3, 1.2); this.setWalking(v, false); }
-        continue;
-      }
-      const nx = v.pos.x + dirX * step, nz = v.pos.z + dirZ * step;
-      v.stuck = 0;
-      this.setWalking(v, true);
-      v.pos.set(nx, ny, nz);
-      // Le villageois regarde vers +Z dans Babylon (vérifié en vue de côté).
-      const target = Math.atan2(dirX, dirZ);
-      let delta = target - v.heading;
-      delta = Math.atan2(Math.sin(delta), Math.cos(delta));
-      v.heading += delta * Math.min(1, dt * 6);
-      v.root.position.copyFrom(v.pos);
-      v.root.rotation.y = v.heading;
-      if (v.walk) continue;
+      v.stuck++;
+      return "stuck";
+    }
+    v.stuck = 0;
+    this.setWalking(v, true);
+    this.relax(v);
+    v.pos.set(v.pos.x + dirX * step, ny, v.pos.z + dirZ * step);
+    // Le villageois regarde vers +Z dans Babylon (vérifié en vue de côté).
+    const target = Math.atan2(dirX, dirZ);
+    const delta = Math.atan2(Math.sin(target - v.heading), Math.cos(target - v.heading));
+    v.heading += delta * Math.min(1, dt * 6);
+    v.root.position.copyFrom(v.pos);
+    v.root.rotation.y = v.heading;
+    if (!v.walk) {
       // Pas simulés (modèle sans clips) : petit rebond, balancement et buste penché vers l'avant.
       v.phase += dt * v.speed * 5.2;
       v.body.position.y = Math.abs(Math.sin(v.phase)) * 0.07;
       v.body.rotation.z = Math.sin(v.phase) * 0.06;
       v.body.rotation.x = -0.05;
     }
+    return "moving";
   }
 
   dispose() {
-    this.villagers.splice(0).forEach(v => { v.idle?.dispose(); v.walk?.dispose(); v.root.dispose(); });
+    this.villagers.splice(0).forEach(v => { v.carry?.node.dispose(); v.idle?.dispose(); v.walk?.dispose(); v.root.dispose(); });
     this.template?.dispose();
   }
 }

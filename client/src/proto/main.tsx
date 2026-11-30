@@ -14,7 +14,10 @@ function pushError(text: string) {
   errorListeners.forEach(l => l());
 }
 Logger.OnNewCacheEntry = entry => {
-  if (/error/i.test(entry) && !/BJS - \[[^\]]*\]: (Babylon|WebGL)/.test(entry)) pushError(entry.replace(/<[^>]+>/g, "").slice(0, 300));
+  const box = document.createElement("div");
+  box.innerHTML = entry;
+  const text = box.textContent ?? entry;
+  if (/error/i.test(text)) pushError(JSON.stringify(text).slice(1, -1).slice(0, 400));
 };
 window.addEventListener("error", e => pushError(String(e.message).slice(0, 300)));
 
@@ -66,7 +69,7 @@ function Prototype() {
             {b.label}
           </button>
         ))}
-        <span className="count">{count.placed} / {count.total} emplacements · {villagers} villageois</span>
+        <span className="count">{count.placed} bâtiment{count.placed > 1 ? "s" : ""} · {villagers} villageois</span>
         <button className="secondary" disabled={!ready || count.placed === 0} onClick={() => controller.current?.clearIsland()}>Vider l'île</button>
       </nav>
     </main>

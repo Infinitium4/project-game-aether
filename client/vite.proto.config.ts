@@ -39,15 +39,25 @@ function protoAssets(): Plugin {
   return {
     name: "aether-proto-assets",
     configureServer(server) {
+      // Pas de cache navigateur pendant le prototype : évite qu'un onglet garde des modules périmés.
+      server.middlewares.use((_req, res, next) => {
+        const setHeader = res.setHeader.bind(res);
+        res.setHeader = (name: string, value: number | string | readonly string[]) =>
+          setHeader(name, name.toLowerCase() === "cache-control" ? "no-store" : value);
+        res.setHeader("Cache-Control", "no-store");
+        next();
+      });
       if (root) server.config.logger.info(`  Assets du prototype : ${root}`);
       else server.config.logger.warn("  Assets du prototype introuvables : art/exports/ile-a-travail/ile-a-texturee.glb");
       server.middlewares.use("/proto-assets", (req, res) => {
         const rel = decodeURIComponent((req.url ?? "").split("?")[0]);
-        if (rel === "/__decor.json") {
-          // Liste des îles de décor livrées dans art/exports/decor/.
-          const dir = root ? path.join(root, "decor") : "";
+        const listed = /^\/__(?:list\/)?([\w-]+)\.json$/.exec(rel);
+        if (listed) {
+          // Liste des GLB d'un dossier de art/exports/ (ex. /__decor.json, /__list/port.json).
+          const sub = listed[1];
+          const dir = root ? path.join(root, sub) : "";
           const files = dir && fs.existsSync(dir)
-            ? fs.readdirSync(dir).filter(f => f.endsWith(".glb") && isRealGlb(path.join(dir, f))).sort().map(f => `decor/${f}`)
+            ? fs.readdirSync(dir).filter(f => f.endsWith(".glb") && isRealGlb(path.join(dir, f))).sort().map(f => `${sub}/${f}`)
             : [];
           res.setHeader("Content-Type", "application/json");
           res.end(JSON.stringify(files));
@@ -69,4 +79,7 @@ function protoAssets(): Plugin {
 export default defineConfig({
   plugins: [protoAssets()],
   server: { port: 5174, open: "/proto.html" },
+  // Analyse proto.html dès le démarrage : sinon Vite découvre les modules Babylon en cours de
+  // route, les ré-optimise, et un onglet déjà ouvert reçoit du HTML à la place des shaders.
+  optimizeDeps: { entries: ["proto.html"] },
 });
