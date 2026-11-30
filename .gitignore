@@ -1,0 +1,7 @@
+node_modules/
+dist/
+bin/
+obj/
+.env
+*.blend1
+__pycache__/

@@ -1,0 +1,19 @@
+name: Sprint 00
+on: [push, pull_request]
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: docker compose up -d --build --wait
+      - run: curl --retry 15 --retry-all-errors --retry-delay 2 --fail http://localhost:8080/api/ready
+      - run: node --test tools/dev/health.test.mjs
+      - if: failure()
+        run: docker compose logs
+      - if: always()
+        run: docker compose down
