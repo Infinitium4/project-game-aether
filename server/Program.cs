@@ -1,3 +1,4 @@
+using Aether.Islands;
 using Aether.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -15,4 +16,10 @@ app.MapGet("/api/ready", async (HttpContext context, CancellationToken token) =>
         ? Results.Ok(new { status = "ready" })
         : Results.StatusCode(503);
 });
+if (!string.IsNullOrWhiteSpace(connection))
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    await scope.ServiceProvider.GetRequiredService<AetherDbContext>().Database.MigrateAsync();
+}
+app.MapIsland(!string.IsNullOrWhiteSpace(connection));
 app.Run();

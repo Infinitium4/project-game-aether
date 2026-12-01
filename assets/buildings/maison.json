@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "family": "buildings",
+  "id": "maison",
+  "triangles": 1054,
+  "materials": 2,
+  "blender": "5.3.0",
+  "credits": "Modèle et textures originaux"
+}

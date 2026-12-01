@@ -3,6 +3,7 @@
 // fantôme qui suit le curseur et placement d'un bâtiment par emplacement.
 import { LoadAssetContainerAsync } from "@babylonjs/core/Loading/sceneLoader";
 import "@babylonjs/loaders/glTF";
+import "./shaders";
 import type { AssetContainer } from "@babylonjs/core/assetContainer";
 import { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera";
 import { Engine } from "@babylonjs/core/Engines/engine";
@@ -15,18 +16,34 @@ import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { Plane } from "@babylonjs/core/Maths/math.plane";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
+import { CreateBox } from "@babylonjs/core/Meshes/Builders/boxBuilder";
+import { CreateLineSystem } from "@babylonjs/core/Meshes/Builders/linesBuilder";
+import "@babylonjs/core/Culling/Octrees/octreeSceneComponent";
 import { CreateDisc } from "@babylonjs/core/Meshes/Builders/discBuilder";
 import { CreateTorus } from "@babylonjs/core/Meshes/Builders/torusBuilder";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { PointerEventTypes } from "@babylonjs/core/Events/pointerEvents";
 import { KeyboardEventTypes } from "@babylonjs/core/Events/keyboardEvents";
-import "@babylonjs/core/Culling/ray";
+import { Ray } from "@babylonjs/core/Culling/ray";
 import { Scene } from "@babylonjs/core/scene";
-import { ASSET_ROOT, BUILD_SECONDS, BUILDINGS, islandFileFromUrl, VILLAGER_FILE, VILLAGERS, type BuildingType } from "./catalog";
-import { VillagerCrowd, type Circle } from "./villagers";
+import { ASSET_ROOT, BUILD_SECONDS, BUILDINGS, GRID_BORDER, GRID_CELL, islandFileFromUrl, SHIPS_BY_DOCK, VILLAGER_FILE, VILLAGERS, type BuildingType } from "./catalog";
+import { VillagerCrowd, type Circle, type Step } from "./villagers";
 import { createBackdrop } from "./backdrop";
 import { createDistantIslands } from "./distantIslands";
-import { Placement, type Slot } from "./placement";
+import { AirshipFleet } from "./airships";
+import { VillageLife } from "./life";
+import { createPlaceholderPort } from "./placeholders";
+import { cellKey, erode, footprintAt, Placement, snapToGrid, type Footprint, type Grid, type Slot } from "./placement";
+
+/** Pose envisagée sous le curseur. */
+interface Candidate {
+  pos: Vector3;
+  angle: number;
+  fp: Footprint;
+  slotId?: string;
+  ok: boolean;
+  reason?: string;
+}
 
 export interface ProtoCallbacks {
   onStatus: (text: string) => void;
@@ -34,11 +51,41 @@ export interface ProtoCallbacks {
   onReady: () => void;
   onSelectionChange: (id: string | undefined) => void;
   onVillagers: (count: number) => void;
+  /** HUD : raison de refuser une pose (ressources, bâtisseurs), ou undefined si c'est permis. */
+  canBuild?: (typeId: string) => string | undefined;
+  /** HUD : chantier lancé par le joueur (le coût est payé à ce moment-là), avec sa pose pour la
+   * sauvegarde. Pas appelé pour les bâtiments rechargés avec restore(). */
+  onBuildStarted?: (key: string, typeId: string, pose: BuildingPose) => void;
+  /** HUD : bâtiment terminé, avec le point au-dessus du toit où accrocher une bulle. */
+  onBuildFinished?: (key: string, typeId: string, top: { x: number; y: number; z: number }) => void;
+}
+
+/** Pose d'un bâtiment, telle que sauvegardée sur le serveur. */
+export interface BuildingPose {
+  x: number;
+  y: number;
+  z: number;
+  /** Rotation autour de Y (radians) du modèle. */
+  angle: number;
+  footprint: Footprint;
+  /** Emplacement d'ancrage (BUILD_PORT pour le port), absent sur la grille. */
+  slotId?: string;
+}
+
+/** Bâtiment sauvegardé à reconstruire au chargement. */
+export interface RestoredBuilding extends BuildingPose {
+  buildingId: string;
+  /** Temps de chantier restant (ms), 0 si le bâtiment est terminé. */
+  remainingMs: number;
 }
 
 export interface ProtoController {
   select: (id: string | undefined) => void;
+  /** Reconstruit des bâtiments sauvegardés ; renvoie le nombre de bâtiments reposés. */
+  restore: (buildings: readonly RestoredBuilding[]) => number;
   clearIsland: () => void;
+  /** Position à l'écran (pixels CSS) d'un point du monde ; visible = devant la caméra. */
+  project: (x: number, y: number, z: number) => { x: number; y: number; visible: boolean };
   dispose: () => void;
 }
 
@@ -164,19 +211,37 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
   const groundMeshes = new Set<AbstractMesh>(island.meshes.filter(m => m.getTotalVertices() > 0));
   groundMeshes.forEach(m => { m.receiveShadows = true; });
 
+  /** Cap vers le vide des emplacements qui l'indiquent (BUILD_PORT). */
+  const outward = new Map<string, number>();
   const slots: Slot[] = island.transformNodes
-    .filter(n => /^BUILD_\d+$/.test(n.name))
+    .filter(n => /^BUILD_(\d+|PORT)$/.test(n.name))
     .sort((a, b) => a.name.localeCompare(b.name))
     .map(n => {
       n.computeWorldMatrix(true);
       const p = n.getAbsolutePosition();
       // Chaque ancre peut avoir son propre rayon (extras.radius dans Blender), sinon 5,6 m.
-      const radius = Number(n.metadata?.gltf?.extras?.radius) || 5.6;
-      return { id: n.name, x: p.x, z: p.z, radius, y: p.y } as Slot & { y: number };
+      const extras = n.metadata?.gltf?.extras ?? {};
+      const radius = Number(extras.radius) || 5.6;
+      const slot: Slot & { y: number } = { id: n.name, x: p.x, z: p.z, radius, y: p.y };
+      const role = String(extras.role_suggere ?? "");
+      const suggested = BUILDINGS.find(b => b.id === role || b.id.startsWith(`${role}-`));
+      if (suggested) slot.suggested = suggested.id;
+      if (n.name === "BUILD_PORT") {
+        slot.reservedFor = "port";
+        // Direction du vide (dir_vide_x/y, repère Blender) ramenée dans le repère de la scène.
+        const dx = Number(extras.dir_vide_x), dy = Number(extras.dir_vide_y);
+        if (Number.isFinite(dx) && Number.isFinite(dy) && (dx || dy)) {
+          const parent = n.parent as TransformNode | null;
+          const d = Vector3.TransformNormal(new Vector3(dx, 0, -dy), parent ? parent.getWorldMatrix() : Matrix.Identity());
+          outward.set(n.name, Math.atan2(d.x, d.z));
+        }
+      }
+      return slot;
     });
   if (slots.length === 0) throw new Error(`aucun emplacement BUILD_xx dans art/exports/${islandFile}`);
   const slotY = new Map(slots.map(s => [s.id, (s as Slot & { y: number }).y]));
-  const placement = new Placement(slots);
+  // Écart 0 : sur la grille, deux bâtiments peuvent se toucher bord à bord, comme dans Clash of Clans.
+  const placement = new Placement(slots, 1.6, 0);
 
   // Cadre la caméra sur le quartier constructible.
   const center = slots.reduce((c, s) => c.addInPlace(new Vector3(s.x / slots.length, 0, s.z / slots.length)), Vector3.Zero());
@@ -222,11 +287,52 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
   // Préchargement en tâche de fond pour que le premier fantôme apparaisse vite.
   for (const b of BUILDINGS) { void template(b.file).catch(() => undefined); void template(b.siteFile).catch(() => undefined); }
 
+  // --- Bateaux volants ------------------------------------------------------------------------
+  const fleet = new AirshipFleet(scene);
+  disposers.push(() => fleet.dispose());
+  const islandCenter = new Vector3(panArea.x, 0, panArea.z);
+  void fetch(`${ASSET_ROOT}__list/port.json`).then(r => (r.ok ? r.json() : [])).then(async (files: string[]) => {
+    const ships = files.filter(f => /bateau/i.test(f));
+    fleet.setDockShips(SHIPS_BY_DOCK);
+    // Bateaux attitrés aux quais d'abord (dans l'ordre d'arrivée), puis les autres livrés.
+    const wanted = Object.values(SHIPS_BY_DOCK).flat();
+    const order = [...new Set([...wanted.filter(f => ships.includes(f)), ...ships])];
+    for (const file of order) {
+      try { fleet.useModel(file, await template(file)); }
+      catch (e) { console.warn(`Bateau ${file} illisible :`, e); }
+    }
+  }).catch(e => console.warn("Bateau volant indisponible, bateau provisoire :", e));
+  let clock = 0;
+  scene.onBeforeRenderObservable.add(() => {
+    const dt = engine.getDeltaTime() / 1000;
+    clock += dt;
+    fleet.update(dt, clock);
+  });
+
+  /** Le port tourne ses quais vers le vide (dir_vide de BUILD_PORT, sinon à l'opposé du centre de l'île), plus R. */
+  function facingFor(type: BuildingType | undefined, x: number, z: number, slotId?: string) {
+    if (type?.id !== "port") return rotation;
+    const toVoid = slotId !== undefined ? outward.get(slotId) : undefined;
+    return (toVoid ?? Math.atan2(x - islandCenter.x, z - islandCenter.z)) + rotation;
+  }
+
   async function spawn(file: string, name: string) {
-    const c = await template(file);
+    let c: AssetContainer;
+    try {
+      c = await template(file);
+    } catch (e) {
+      // Modèle pas encore livré : version provisoire construite dans le code.
+      if (file.startsWith("port/")) return createPlaceholderPort(scene, name);
+      throw e;
+    }
     const holder = new TransformNode(name, scene);
     const inst = c.instantiateModelsToScene(n => `${name}-${n}`, false);
     inst.rootNodes.forEach(r => { r.parent = holder; });
+    // Animation de repos livrée avec le modèle (fanion, grue, cristaux…), jouée en boucle.
+    inst.animationGroups.forEach(g => g.stop());
+    const idle = inst.animationGroups.find(g => /idle$/i.test(g.name));
+    idle?.start(true);
+    holder.onDisposeObservable.add(() => inst.animationGroups.forEach(g => g.dispose()));
     return holder;
   }
 
@@ -234,80 +340,154 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
     return node.getChildMeshes(false) as AbstractMesh[];
   }
 
-  /** Rayon de l'emprise au sol (moitié du plus grand côté du rectangle englobant). */
-  function footprintRadius(node: TransformNode) {
-    node.computeWorldMatrix(true);
-    const { min, max } = node.getHierarchyBoundingVectors(true);
-    return Math.max(max.x - min.x, max.z - min.z) / 2;
-  }
-
-  const placed: TransformNode[] = [];
+  const placed = new Map<string, TransformNode>();
   /** Emprise au sol des bâtiments posés, que les villageois contournent. */
   const obstacles = new Map<string, Circle>();
-  /** Maillages qui bloquent les villageois, par emplacement. */
+  /** Maillages qui bloquent les villageois, par bâtiment. */
   const buildingBlockers = new Map<string, AbstractMesh[]>();
-  function setBlockers(slotId: string, node: TransformNode | undefined) {
-    if (node) buildingBlockers.set(slotId, meshesOf(node));
-    else buildingBlockers.delete(slotId);
+  function setBlockers(key: string, node: TransformNode | undefined) {
+    if (node) buildingBlockers.set(key, meshesOf(node));
+    else buildingBlockers.delete(key);
     crowd.invalidate();
   }
   const timers = new Set<number>();
   disposers.push(() => timers.forEach(t => window.clearTimeout(t)));
 
-  async function build(type: BuildingType, slot: Slot, rotation: number) {
-    const y = slotY.get(slot.id)!;
-    const site = await spawn(type.siteFile, `chantier-${slot.id}`);
-    site.position.set(slot.x, y, slot.z);
-    site.rotation.y = rotation;
+  async function build(type: BuildingType, c: Candidate, key: string, delayMs = BUILD_SECONDS * 1000) {
+    const where = c.slotId ?? "l'île";
+    const site = await spawn(type.siteFile, `chantier-${key}`);
+    site.position.copyFrom(c.pos);
+    site.rotation.y = c.angle;
     meshesOf(site).forEach(m => { m.isPickable = false; shadows.addShadowCaster(m); });
-    placed.push(site);
-    obstacles.set(slot.id, { x: slot.x, z: slot.z, r: Math.max(slot.radius * 0.8, footprintRadius(site) * 0.7) });
-    setBlockers(slot.id, site);
+    placed.set(key, site);
+    obstacles.set(key, { x: c.fp.x, z: c.fp.z, r: Math.max(c.fp.hw, c.fp.hd) * 0.85 });
+    setBlockers(key, site);
     const timer = window.setTimeout(async () => {
       timers.delete(timer);
       if (site.isDisposed()) return;
-      const done = await spawn(type.file, `${type.id}-${slot.id}`);
+      const done = await spawn(type.file, `${type.id}-${key}`);
       if (site.isDisposed()) { done.dispose(); return; }
       done.position.copyFrom(site.position);
-      done.rotation.y = rotation;
+      done.rotation.y = c.angle;
       meshesOf(done).forEach(m => { m.isPickable = false; shadows.addShadowCaster(m); });
-      placed[placed.indexOf(site)] = done;
+      placed.set(key, done);
       site.dispose();
-      setBlockers(slot.id, done);
-      cb.onStatus(`${type.label} terminée sur ${slot.id}.`);
+      setBlockers(key, done);
+      cb.onStatus(`${type.label} terminée.`);
+      if (type.id === "port") {
+        const docks = fleet.addPort(key, done, islandCenter);
+        cb.onStatus(docks > 0
+          ? `Port aérien ouvert sur ${where} : ${docks} quai(s), les bateaux volants arrivent.`
+          : `Port aérien sur ${where}, mais son modèle n'a aucun nœud DOCK_xx : pas de bateaux.`);
+      }
+      life.add({ key, type: type.id, node: done, fp: c.fp, angle: c.angle, y: c.pos.y });
+      const top = done.getHierarchyBoundingVectors(true);
+      cb.onBuildFinished?.(key, type.id, { x: done.position.x, y: top.max.y, z: done.position.z });
       if (type.id === "maison") {
         const room = Math.max(0, VILLAGERS.max - crowd.count);
         crowd.spawn(Math.min(VILLAGERS.perHouse, room), done.position);
         cb.onVillagers(crowd.count);
       }
-    }, BUILD_SECONDS * 1000);
+    }, delayMs);
     timers.add(timer);
   }
+
+  // Sol de l'île (la roche), pour viser et pour relever la grille.
+  const terrainGround = groundForVillagers(island.meshes);
+
+  // --- Grille de construction ---------------------------------------------------------------
+  // Relevé du sol aux coins de chaque case de GRID_CELL m : une case est constructible si ses
+  // quatre coins et son centre sont sur l'île, sans fort dénivelé (pics rocheux) ; puis on retire
+  // GRID_BORDER cases de bordure. Arbres, buissons et cristaux posés au sol ne gênent pas.
+  const grid: Grid = {
+    size: GRID_CELL,
+    ox: Math.floor(islandBox.min.x / GRID_CELL) * GRID_CELL,
+    oz: Math.floor(islandBox.min.z / GRID_CELL) * GRID_CELL,
+  };
+  terrainGround.forEach(m => m.createOrUpdateSubmeshesOctree(64, 2));
+  const gridRay = new Ray(Vector3.Zero(), new Vector3(0, -1, 0), 600);
+  function groundY(x: number, z: number): number | undefined {
+    gridRay.origin.set(x, islandBox.max.y + 50, z);
+    const hit = gridRay.intersectsMeshes(terrainGround, false)[0];
+    return hit?.hit && hit.pickedPoint ? hit.pickedPoint.y : undefined;
+  }
+  const ni = Math.ceil((islandBox.max.x - grid.ox) / GRID_CELL), nk = Math.ceil((islandBox.max.z - grid.oz) / GRID_CELL);
+  const cornerY = new Map<string, number>();
+  for (let i = 0; i <= ni; i++) for (let k = 0; k <= nk; k++) {
+    const y = groundY(grid.ox + i * GRID_CELL, grid.oz + k * GRID_CELL);
+    if (y !== undefined) cornerY.set(cellKey(i, k), y);
+  }
+  const onIsland = new Set<string>();
+  const rocky = new Set<string>();
+  const cellHeight = new Map<string, number>();
+  for (let i = 0; i < ni; i++) for (let k = 0; k < nk; k++) {
+    const ys = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([a, b]) => cornerY.get(cellKey(i + a, k + b)));
+    if (ys.some(y => y === undefined)) continue;
+    const mid = groundY(grid.ox + (i + 0.5) * GRID_CELL, grid.oz + (k + 0.5) * GRID_CELL);
+    if (mid === undefined) continue;
+    // Pics et éboulis rocheux (fort dénivelé dans la case) : pas de case, comme un obstacle fixe.
+    onIsland.add(cellKey(i, k));
+    const all = [...(ys as number[]), mid];
+    if (Math.max(...all) - Math.min(...all) > 2.5) rocky.add(cellKey(i, k));
+    cellHeight.set(cellKey(i, k), Math.min(...(ys as number[])));
+  }
+  // La marge se compte depuis le bord de l'île seulement, pas autour des pics.
+  const buildable = new Set([...erode(onIsland, GRID_BORDER)].filter(key => !rocky.has(key)));
+
+  // Quadrillage affiché pendant la construction : les bords des cases constructibles, posés sur le
+  // sol (un peu au-dessus pour ne pas clignoter).
+  const gridLines: Vector3[][] = [];
+  const lineAt = (i: number, k: number) => new Vector3(grid.ox + i * GRID_CELL, (cornerY.get(cellKey(i, k)) ?? 0) + 0.15, grid.oz + k * GRID_CELL);
+  for (const key of buildable) {
+    const [i, k] = key.split(",").map(Number);
+    gridLines.push([lineAt(i, k), lineAt(i + 1, k)], [lineAt(i, k), lineAt(i, k + 1)]);
+    if (!buildable.has(cellKey(i + 1, k))) gridLines.push([lineAt(i + 1, k), lineAt(i + 1, k + 1)]);
+    if (!buildable.has(cellKey(i, k + 1))) gridLines.push([lineAt(i, k + 1), lineAt(i + 1, k + 1)]);
+  }
+  const gridMesh = CreateLineSystem("grille-construction", { lines: gridLines }, scene);
+  gridMesh.color = Color3.FromHexString("#eafcff");
+  gridMesh.alpha = 0.28;
+  gridMesh.isPickable = false;
+  gridMesh.setEnabled(false);
 
   // --- Fantôme ------------------------------------------------------------------------------
   let selected: BuildingType | undefined;
   let ghost: TransformNode | undefined;
   let ghostToken = 0;
+  /** Rotation choisie avec R (quarts de tour). */
   let rotation = 0;
-  let target: Slot | undefined;
-  /** Rayon d'emplacement exigé pour le bâtiment choisi. Si aucun emplacement de l'île ne suffit,
-   * on accepte n'importe lequel (le bâtiment déborde) pour ne pas bloquer le prototype. */
+  /** Rectangle englobant du bâtiment choisi, non tourné, pivot à l'origine. */
+  let ghostBox: { minX: number; maxX: number; minZ: number; maxZ: number } | undefined;
+  let candidate: Candidate | undefined;
+  /** Rayon d'emplacement exigé pour un bâtiment aimanté (le port). Si aucun emplacement de
+   * l'île ne suffit, on accepte n'importe lequel (il déborde) pour ne pas bloquer le prototype. */
   function need() {
     if (!selected) return 0;
-    return placement.anySlotFits(selected.slotRadius) ? selected.slotRadius : 0;
+    return placement.anySlotFits(selected.slotRadius, selected.id) ? selected.slotRadius : 0;
   }
-  const ghostRing = createRing("emprise-fantome", scene, 1);
-  ghostRing.root.setEnabled(false);
+  /** Le port reste aimanté à son emplacement (bord de l'île, face au vide) ; le reste est libre. */
+  const slotOnly = (type: BuildingType) => type.id === "port";
 
+  // Rectangle d'emprise affiché sous le fantôme : vert si on peut poser, rouge sinon.
+  const footMat = flatMaterial("emprise-fantome-mat", scene, COLORS.valid, 0.35);
+  const footMesh = CreateBox("emprise-fantome", { width: 1, height: 0.12, depth: 1 }, scene);
+  footMesh.material = footMat;
+  footMesh.isPickable = false;
+  footMesh.setEnabled(false);
+  const footEdge = CreateBox("emprise-fantome-bord", { width: 1, height: 0.1, depth: 1 }, scene);
+  footEdge.material = flatMaterial("emprise-fantome-bord-mat", scene, COLORS.valid, 0.9);
+  footEdge.isPickable = false;
+  footEdge.parent = footMesh;
+  footEdge.scaling.set(1.02, 0.5, 1.02);
+  footEdge.position.y = -0.05;
+
+  /** Les cercles des ancres ne servent plus qu'au port (aimanté à son emplacement). */
   function refreshSlotRings() {
     for (const s of slots) {
       const ring = slotRings.get(s.id)!;
-      const free = placement.isFree(s.id);
-      ring.root.setEnabled(free);
-      if (!free) continue;
-      if (s === target) ring.setColor(COLORS.target, 0.3);
-      else if (selected && !placement.fits(s, need())) ring.setColor(COLORS.tooSmall, 0.05); // trop petit
-      else ring.setColor(COLORS.free, selected ? 0.2 : 0.08);
+      const show = !!selected && slotOnly(selected) && placement.isFree(s.id) && placement.fits(s, need(), selected.id);
+      ring.root.setEnabled(show);
+      if (show) ring.setColor(s.id === candidate?.slotId ? COLORS.target : COLORS.free, s.id === candidate?.slotId ? 0.3 : 0.18);
     }
   }
 
@@ -315,45 +495,94 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
     const token = ++ghostToken;
     ghost?.dispose();
     ghost = undefined;
-    target = undefined;
+    ghostBox = undefined;
+    candidate = undefined;
+    footMesh.setEnabled(false);
     selected = BUILDINGS.find(b => b.id === id);
+    gridMesh.setEnabled(!!selected && !slotOnly(selected));
     cb.onSelectionChange(selected?.id);
-    ghostRing.root.setEnabled(false);
     refreshSlotRings();
     if (!selected) { cb.onStatus("Choisis un bâtiment dans le menu."); return; }
-    cb.onStatus(need() === 0
-      ? `${selected.label} : aucun emplacement assez grand sur cette île, il débordera. Vise un cercle bleu et clique. R pour tourner, Échap pour annuler.`
-      : `${selected.label} : vise un cercle bleu (les gris sont trop petits) et clique pour construire. R pour tourner, Échap pour annuler.`);
+    cb.onStatus(slotOnly(selected)
+      ? `${selected.label} : il se pose sur son emplacement au bord de l'île (cercle bleu). Clique pour construire, Échap pour annuler.`
+      : `${selected.label} (${selected.cells}×${selected.cells} cases) : pose-le sur la grille. Vert = possible, rouge = impossible. R pour tourner, Échap pour annuler.`);
     const g = await spawn(selected.file, "fantome");
     if (token !== ghostToken || scene.isDisposed) { g.dispose(); return; }
     meshesOf(g).forEach(m => { m.isPickable = false; m.visibility = 0.55; });
-    g.rotation.y = rotation;
+    g.position.setAll(0);
+    g.rotation.y = 0;
+    g.computeWorldMatrix(true);
+    const { min, max } = g.getHierarchyBoundingVectors(true);
+    // Léger retrait : toits et auvents débordent un peu des murs.
+    const sx = (max.x - min.x) * 0.08, sz = (max.z - min.z) * 0.08;
+    ghostBox = { minX: min.x + sx, maxX: max.x - sx, minZ: min.z + sz, maxZ: max.z - sz };
     g.setEnabled(false);
     ghost = g;
-    ghostRing.setRadius(footprintRadius(g));
+    updateGhost();
   }
 
   const groundPlane = Plane.FromPositionAndNormal(Vector3.Zero(), Vector3.Up());
   function pointOnIsland(): Vector3 | undefined {
-    const pick = scene.pick(scene.pointerX, scene.pointerY, m => groundMeshes.has(m));
+    // Le sol seul : viser à travers un arbre ou un cristal donne le sol derrière.
+    const pick = scene.pick(scene.pointerX, scene.pointerY, m => terrainGround.includes(m));
     if (pick?.hit && pick.pickedPoint) return pick.pickedPoint;
     const ray = scene.createPickingRay(scene.pointerX, scene.pointerY, null, camera);
     const d = ray.intersectsPlane(groundPlane);
     return d === null ? undefined : ray.origin.add(ray.direction.scale(d));
   }
 
+  /** Où et comment le bâtiment choisi se poserait sous le curseur, et si c'est permis. */
+  function evaluate(type: BuildingType, box: NonNullable<typeof ghostBox>, p: Vector3): Candidate {
+    if (slotOnly(type)) {
+      const slot = placement.nearestFreeSlot(p.x, p.z, need(), type.id);
+      const at = slot ? new Vector3(slot.x, slotY.get(slot.id)!, slot.z) : p;
+      const angle = facingFor(type, at.x, at.z, slot?.id);
+      const fp = footprintAt(box, at.x, at.z, angle);
+      if (!slot) return { pos: at, angle, fp, ok: false, reason: "vise le cercle bleu de son emplacement" };
+      const hit = placement.collision(fp);
+      return { pos: at, angle, fp, slotId: slot.id, ok: !hit, reason: hit ? "un autre bâtiment est dans le chemin" : undefined };
+    }
+    // Grille : le bâtiment occupe type.cells × type.cells cases, toutes dans la zone constructible.
+    const snap = snapToGrid(grid, p.x, p.z, type.cells);
+    const half = (type.cells * GRID_CELL) / 2;
+    const fp: Footprint = { x: snap.x, z: snap.z, hw: half, hd: half, angle: 0 };
+    const angle = rotation;
+    let reason: string | undefined;
+    if (snap.cells.some(([i, k]) => rocky.has(cellKey(i, k)))) reason = "un pic rocheux est dans le chemin";
+    else if (snap.cells.some(([i, k]) => !buildable.has(cellKey(i, k)))) reason = "trop près du bord de l'île";
+    else if (placement.collision(fp)) reason = "il touche un autre bâtiment";
+    // Hauteur : sol le plus bas parmi les coins de cases couvertes (un rocher qui dépasse
+    // ne fait pas flotter le bâtiment).
+    const heights: number[] = [];
+    for (const [i, k] of snap.cells) {
+      const h = cellHeight.get(cellKey(i, k));
+      if (h !== undefined) heights.push(h);
+    }
+    heights.sort((a, b) => a - b);
+    const y = heights.length > 0 ? heights[Math.floor(heights.length * 0.2)] : p.y;
+    // Le modèle est centré sur l'emprise (son rectangle englobant peut être décalé du pivot).
+    const local = footprintAt(box, 0, 0, angle);
+    return { pos: new Vector3(snap.x - local.x, y, snap.z - local.z), angle, fp, ok: !reason, reason };
+  }
+
   function updateGhost() {
-    if (!ghost || !selected) return;
+    if (!ghost || !selected || !ghostBox) return;
     const p = pointOnIsland();
-    if (!p) { ghost.setEnabled(false); ghostRing.root.setEnabled(false); return; }
-    target = placement.nearestFreeSlot(p.x, p.z, need());
-    const pos = target ? new Vector3(target.x, slotY.get(target.id)!, target.z) : p;
+    if (!p) { ghost.setEnabled(false); footMesh.setEnabled(false); candidate = undefined; return; }
+    const c = evaluate(selected, ghostBox, p);
+    candidate = c;
     ghost.setEnabled(true);
-    ghost.position.copyFrom(pos);
-    ghostRing.root.setEnabled(true);
-    ghostRing.root.position.set(pos.x, pos.y + 0.18, pos.z);
-    ghostRing.setColor(target ? COLORS.valid : COLORS.invalid, 0.22);
-    meshesOf(ghost).forEach(m => { m.visibility = target ? 0.6 : 0.3; });
+    ghost.position.copyFrom(c.pos);
+    ghost.rotation.y = c.angle;
+    footMesh.setEnabled(true);
+    footMesh.position.set(c.fp.x, c.pos.y + 0.1, c.fp.z);
+    footMesh.rotation.y = c.fp.angle;
+    footMesh.scaling.set(c.fp.hw * 2, 1, c.fp.hd * 2);
+    const color = c.ok ? COLORS.valid : COLORS.invalid;
+    footMat.diffuseColor = color; footMat.emissiveColor = color;
+    (footEdge.material as StandardMaterial).emissiveColor = color;
+    (footEdge.material as StandardMaterial).diffuseColor = color;
+    meshesOf(ghost).forEach(m => { m.visibility = c.ok ? 0.65 : 0.35; });
     refreshSlotRings();
   }
 
@@ -364,15 +593,19 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
     if (button === 2) { void select(undefined); return; }
     if (button !== 0 || !selected) return;
     updateGhost();
-    if (!target) { cb.onStatus("Ici ce n'est pas un emplacement libre et assez grand : vise un cercle bleu."); return; }
-    const slot = target;
-    if (!placement.place(slot.id, selected.id)) return;
-    cb.onStatus(`${selected.label} en chantier sur ${slot.id}…`);
-    cb.onPlacedCount(placement.count, slots.length);
-    void build(selected, slot, rotation);
-    target = undefined;
+    const c = candidate;
+    if (!c) return;
+    if (!c.ok) { cb.onStatus(`Impossible ici : ${c.reason}.`); return; }
+    const refused = cb.canBuild?.(selected.id);
+    if (refused) { cb.onStatus(refused); return; }
+    const key = placement.add(selected.id, c.fp, c.slotId);
+    if (!key) { cb.onStatus("Impossible ici : la place vient d'être prise."); return; }
+    cb.onStatus(`${selected.label} en chantier…`);
+    cb.onPlacedCount(placement.count, 0);
+    cb.onBuildStarted?.(key, selected.id, { x: c.pos.x, y: c.pos.y, z: c.pos.z, angle: c.angle, footprint: c.fp, slotId: c.slotId });
+    void build(selected, c, key);
+    if (slotOnly(selected)) { void select(undefined); return; }
     updateGhost();
-    if (placement.count === slots.length) { cb.onStatus("Tous les emplacements sont occupés."); void select(undefined); }
   });
   disposers.push(() => scene.onPointerObservable.remove(pointerObs));
 
@@ -380,7 +613,7 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
     if (info.type !== KeyboardEventTypes.KEYDOWN) return;
     const key = info.event.key.toLowerCase();
     if (key === "escape") void select(undefined);
-    if (key === "r" && ghost) { rotation = (rotation + Math.PI / 2) % (Math.PI * 2); ghost.rotation.y = rotation; }
+    if (key === "r" && ghost) { rotation = (rotation + Math.PI / 2) % (Math.PI * 2); updateGhost(); }
   });
   disposers.push(() => scene.onKeyboardObservable.remove(keyObs));
   const noMenu = (e: Event) => e.preventDefault();
@@ -397,18 +630,29 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
         const r = canvas.getBoundingClientRect();
         return { x: r.left + v.x * r.width / engine.getRenderWidth(), y: r.top + v.y * r.height / engine.getRenderHeight() };
       },
+      worldOnScreen(x: number, y: number, z: number) {
+        const v = Vector3.Project(new Vector3(x, y, z), Matrix.Identity(), scene.getTransformMatrix(),
+          camera.viewport.toGlobal(engine.getRenderWidth(), engine.getRenderHeight()));
+        const r = canvas.getBoundingClientRect();
+        return { x: r.left + v.x * r.width / engine.getRenderWidth(), y: r.top + v.y * r.height / engine.getRenderHeight() };
+      },
+      candidate: () => candidate && { ok: candidate.ok, reason: candidate.reason, slotId: candidate.slotId, fp: candidate.fp, pos: candidate.pos.asArray() },
+      placedCount: () => placement.count,
+      slots,
       slotIds: slots.map(s => s.id),
       meshCount: () => scene.meshes.length,
       villagerCount: () => crowd.count,
       scene,
       get crowd() { return crowd; },
+      fleet,
+      get life() { return life; },
       playingClips: () => scene.animationGroups.filter(g => g.isPlaying).map(g => g.name.replace(/^.*-/, "")),
     };
   }
 
   // --- Villageois -----------------------------------------------------------------------------
   const staticBlockers = island.meshes.filter(m => /foliage|crystals/.test(m.name));
-  const crowd = new VillagerCrowd(scene, {
+  const crowd: VillagerCrowd = new VillagerCrowd(scene, {
     ground: groundForVillagers(island.meshes),
     water: island.meshes.filter(m => /river|spring/.test(m.name)),
     center,
@@ -417,8 +661,16 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
     obstacles: () => [...obstacles.values()],
     blockers: () => staticBlockers.concat(...buildingBlockers.values()),
     shadows,
+    nextPlan: (v): Step[] | undefined => life.nextPlan(v, crowd.all),
+    makeCarry: what => life.makeCarry(what),
   });
   disposers.push(() => crowd.dispose());
+  const life: VillageLife = new VillageLife(scene, {
+    fleet, shadows,
+    groundHeight: (x, z): number | null => crowd.groundHeight(x, z),
+    makeDriver: name => crowd.puppet(name),
+  });
+  disposers.push(() => life.dispose());
   try {
     await crowd.load(ASSET_ROOT + VILLAGER_FILE);
     if (signal.aborted) throw new DOMException("annulé", "AbortError");
@@ -428,24 +680,56 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
     console.warn("Villageois indisponibles :", e);
   }
   cb.onVillagers(crowd.count);
-  scene.onBeforeRenderObservable.add(() => crowd.update(engine.getDeltaTime() / 1000));
+  scene.onBeforeRenderObservable.add(() => {
+    const dt = engine.getDeltaTime() / 1000;
+    crowd.update(dt);
+    life.update(dt);
+  });
 
   refreshSlotRings();
-  cb.onPlacedCount(0, slots.length);
+  cb.onPlacedCount(0, 0);
   cb.onStatus("Choisis un bâtiment dans le menu.");
   cb.onReady();
 
   return {
     select: id => { void select(id); },
+    restore(buildings) {
+      let restored = 0;
+      for (const b of buildings) {
+        const type = BUILDINGS.find(t => t.id === b.buildingId);
+        if (!type) { console.warn(`Bâtiment sauvegardé inconnu : ${b.buildingId}`); continue; }
+        const key = placement.add(type.id, b.footprint, b.slotId);
+        if (!key) { console.warn(`Bâtiment sauvegardé qui chevauche un autre : ${b.buildingId}`); continue; }
+        const c: Candidate = { pos: new Vector3(b.x, b.y, b.z), angle: b.angle, fp: b.footprint, slotId: b.slotId, ok: true };
+        void build(type, c, key, Math.max(0, b.remainingMs));
+        restored++;
+      }
+      cb.onPlacedCount(placement.count, 0);
+      refreshSlotRings();
+      updateGhost();
+      return restored;
+    },
+    project(x, y, z) {
+      const w = engine.getRenderWidth(), h = engine.getRenderHeight();
+      const v = Vector3.Project(new Vector3(x, y, z), Matrix.Identity(), scene.getTransformMatrix(), camera.viewport.toGlobal(w, h));
+      const r = canvas.getBoundingClientRect();
+      return { x: v.x * r.width / w, y: v.y * r.height / h, visible: v.z > 0 && v.z < 1 };
+    },
     clearIsland() {
       timers.forEach(t => window.clearTimeout(t));
       timers.clear();
-      placed.splice(0).forEach(n => n.dispose());
+      fleet.clear();
+      placed.forEach(n => n.dispose());
+      placed.clear();
       obstacles.clear();
       buildingBlockers.clear();
+      life.clear();
+      crowd.all.forEach(v => { crowd.resetPlan(v); v.data = {}; });
+      crowd.remove(Math.max(0, crowd.count - VILLAGERS.start));
+      cb.onVillagers(crowd.count);
       crowd.invalidate();
       placement.clear();
-      cb.onPlacedCount(0, slots.length);
+      cb.onPlacedCount(0, 0);
       refreshSlotRings();
       updateGhost();
       cb.onStatus("Île vidée.");

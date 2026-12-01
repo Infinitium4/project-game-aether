@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { BUILDINGS } from "./catalog";
+import { BUILDINGS, VILLAGERS } from "./catalog";
 import { createBuildScene, type ProtoController } from "./buildScene";
 import { Logger } from "@babylonjs/core/Misc/logger";
+import { GameHud } from "../hud/GameHud";
+import { useAetherHud } from "../hud/useAetherHud";
+import { clearSavedIsland, readIsland, saveBuilding } from "./save";
 import "./proto.css";
 
 /** Erreurs d'affichage (shaders, chargements) recopiées à l'écran pour pouvoir les signaler. */
@@ -14,7 +17,10 @@ function pushError(text: string) {
   errorListeners.forEach(l => l());
 }
 Logger.OnNewCacheEntry = entry => {
-  if (/error/i.test(entry) && !/BJS - \[[^\]]*\]: (Babylon|WebGL)/.test(entry)) pushError(entry.replace(/<[^>]+>/g, "").slice(0, 300));
+  const box = document.createElement("div");
+  box.innerHTML = entry;
+  const text = box.textContent ?? entry;
+  if (/error/i.test(text)) pushError(JSON.stringify(text).slice(1, -1).slice(0, 400));
 };
 window.addEventListener("error", e => pushError(String(e.message).slice(0, 300)));
 
@@ -26,8 +32,12 @@ function Prototype() {
   const [ready, setReady] = useState(false);
   const [selected, setSelected] = useState<string>();
   const [count, setCount] = useState({ placed: 0, total: 0 });
-  const [villagers, setVillagers] = useState(0);
   const [, refresh] = useState(0);
+  const [project, setProject] = useState<ProtoController["project"]>();
+  const { hud, sceneCallbacks, reset } = useAetherHud(BUILDINGS, VILLAGERS.max);
+  /** undefined : sauvegarde pas encore vérifiée ; true : active ; false : mode local. */
+  const [saving, setSaving] = useState<boolean>();
+  const savingRef = useRef(false);
   useEffect(() => {
     const l = () => refresh(n => n + 1);
     errorListeners.add(l);
@@ -41,34 +51,56 @@ function Prototype() {
       onPlacedCount: (placed, total) => setCount({ placed, total }),
       onReady: () => setReady(true),
       onSelectionChange: setSelected,
-      onVillagers: setVillagers,
+      ...sceneCallbacks,
+      onBuildStarted: (key, typeId, pose) => {
+        sceneCallbacks.onBuildStarted?.(key, typeId);
+        if (!savingRef.current) return;
+        saveBuilding(typeId, pose).catch(e => {
+          if (!abort.signal.aborted) setError(`Sauvegarde refusée : ${e?.message ?? e} Recharge la page pour revoir l'île sauvegardée.`);
+        });
+      },
     }, abort.signal)
-      .then(c => { if (!abort.signal.aborted) controller.current = c; })
+      .then(async c => {
+        if (abort.signal.aborted) return;
+        controller.current = c;
+        setProject(() => c.project);
+        // Bâtiments sauvegardés sur le serveur (sans serveur : mode local, sans sauvegarde).
+        const saved = await readIsland(abort.signal);
+        if (abort.signal.aborted) return;
+        savingRef.current = saved !== undefined;
+        setSaving(saved !== undefined);
+        if (saved?.length) c.restore(saved);
+      })
       .catch(e => { if (!abort.signal.aborted) setError(`Impossible de charger le prototype : ${e?.message ?? e}`); });
     return () => { abort.abort(); controller.current = undefined; };
-  }, []);
+  }, [sceneCallbacks]);
 
   return (
     <main className="proto">
       <canvas ref={canvasRef} />
-      <header className="hud">
-        <h1>Aether · prototype de construction</h1>
-        <p>{error ? "" : status}</p>
-        {error && <p role="alert" className="error">{error}</p>}
-        {renderErrors.map(e => <p key={e} className="error small">{e}</p>)}
-        <p className="help">Clic gauche glissé : tourner · Clic droit glissé : déplacer · Molette : zoom</p>
-      </header>
-      <nav className="menu" aria-label="Bâtiments">
-        {BUILDINGS.map(b => (
-          <button key={b.id} disabled={!ready} aria-pressed={selected === b.id}
-            style={{ "--accent": b.color } as React.CSSProperties}
-            onClick={() => controller.current?.select(selected === b.id ? undefined : b.id)}>
-            {b.label}
-          </button>
-        ))}
-        <span className="count">{count.placed} / {count.total} emplacements · {villagers} villageois</span>
-        <button className="secondary" disabled={!ready || count.placed === 0} onClick={() => controller.current?.clearIsland()}>Vider l'île</button>
-      </nav>
+      <GameHud
+        {...hud}
+        ready={ready}
+        selectedId={selected}
+        status={error || status}
+        errors={renderErrors}
+        project={project}
+        onSelect={id => controller.current?.select(id)}
+        onClear={count.placed > 0 ? () => {
+          controller.current?.clearIsland();
+          reset();
+          if (savingRef.current) clearSavedIsland().catch(e => setError(`Sauvegarde : ${e?.message ?? e}`));
+        } : undefined}
+        help={<>
+          <p><b>Boutique</b> : choisis un bâtiment, puis clique sur la grille pour le poser.</p>
+          <p><b>R</b> : tourner · <b>Échap</b> ou clic droit : annuler.</p>
+          <p>Clic gauche glissé : tourner la vue · clic droit glissé : déplacer · molette : zoom.</p>
+          <p>Clique les bulles au-dessus de la ferme, de la mine et du port pour récolter.</p>
+          {saving !== undefined && <p>{saving
+            ? "Sauvegarde active : tes bâtiments restent après un rechargement."
+            : "Mode local, sans sauvegarde (le serveur de sauvegarde n'est pas lancé)."}</p>}
+        </>}
+      />
     </main>
   );
 }

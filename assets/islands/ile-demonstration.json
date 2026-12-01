@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "family": "islands",
+  "id": "ile-demonstration",
+  "triangles": 42155,
+  "materials": 4,
+  "blender": "5.3.0",
+  "credits": "Modèle et textures originaux"
+}

@@ -11,6 +11,9 @@ services:
     build:
       context: .
       dockerfile: server/Dockerfile
+    ports:
+      # Pour le développement : `npm run dev` (Vite, port 5173) relaie /api vers ce port.
+      - "127.0.0.1:5080:8080"
     environment:
       ConnectionStrings__Aether: "Host=db;Database=aether;Username=aether;Password=${POSTGRES_PASSWORD:-aether-local};Timeout=3"
     depends_on:
