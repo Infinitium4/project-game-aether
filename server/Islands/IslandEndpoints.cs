@@ -32,17 +32,45 @@ public static class IslandEndpoints
         {
             app.MapGet("/api/island", () => Results.Problem("Sauvegarde indisponible.", statusCode: 503));
             app.MapPost("/api/island/buildings", () => Results.Problem("Sauvegarde indisponible.", statusCode: 503));
+            app.MapPost("/api/island/buildings/{id:guid}/harvest", () => Results.Problem("Sauvegarde indisponible.", statusCode: 503));
             app.MapDelete("/api/island/buildings", () => Results.Problem("Sauvegarde indisponible.", statusCode: 503));
             return;
         }
 
-        app.MapGet("/api/island", async (HttpContext http, AetherDbContext db, CancellationToken token) =>
+        app.MapGet("/api/island", async (HttpContext http, AetherDbContext db, MineProduction mineProduction, CancellationToken token) =>
         {
             http.Response.Headers.CacheControl = "no-store";
             var player = ReadPlayer(http) ?? CreatePlayer(http);
             var buildings = await db.Buildings.AsNoTracking().Where(b => b.PlayerId == player)
                 .OrderBy(b => b.ReadyAt).ThenBy(b => b.Id).ToListAsync(token);
-            return Results.Ok(new { buildings = buildings.Select(State), serverTime = Now() });
+            var serverTime = Now();
+            return Results.Ok(new { buildings = buildings.Select(State), serverTime, economy = await Economy(db, player, mineProduction, serverTime, token) });
+        });
+
+        app.MapPost("/api/island/buildings/{id:guid}/harvest", async (
+            Guid id, HarvestRequest request, HttpContext http, AetherDbContext db, MineProduction production, CancellationToken token) =>
+        {
+            var player = ReadPlayer(http);
+            if (player is null) return Results.Unauthorized();
+            if (request.Version is null || request.Version < 0) return Results.BadRequest();
+
+            await using var transaction = await db.Database.BeginTransactionAsync(token);
+            await LockPlayer(db, player.Value, token);
+            var mine = await db.Buildings.SingleOrDefaultAsync(
+                b => b.PlayerId == player && b.Id == id && b.BuildingId == MineProduction.BuildingId, token);
+            if (mine is null) return Results.NotFound();
+
+            var now = Now();
+            var harvested = production.Harvest(mine, request.Version.Value, now);
+            if (harvested > 0)
+            {
+                var wallet = await GetWallet(db, player.Value, token);
+                wallet.Balance += harvested;
+                await db.SaveChangesAsync(token);
+            }
+            var economy = await Economy(db, player.Value, production, now, token);
+            await transaction.CommitAsync(token);
+            return Results.Ok(new { harvested, economy });
         });
 
         app.MapPost("/api/island/buildings", async (PlaceBuilding request, HttpContext http, AetherDbContext db, CancellationToken token) =>
@@ -57,7 +85,7 @@ public static class IslandEndpoints
 
             await using var transaction = await db.Database.BeginTransactionAsync(token);
             // Verrou par joueur : deux poses simultanées sont vérifiées l'une après l'autre.
-            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({LockKey(player.Value)})", token);
+            await LockPlayer(db, player.Value, token);
             var existing = await db.Buildings.Where(b => b.PlayerId == player).ToListAsync(token);
             if (existing.Count >= MaxBuildings)
                 return Results.Problem("L'île est pleine.", statusCode: 409);
@@ -65,6 +93,13 @@ public static class IslandEndpoints
                 return Results.Problem("Cet emplacement est déjà occupé.", statusCode: 409);
             if (existing.Any(b => Overlaps(candidate, new Rect(b.FootX, b.FootZ, b.HalfWidth, b.HalfDepth, b.FootAngle))))
                 return Results.Problem("Ce bâtiment touche un autre bâtiment.", statusCode: 409);
+
+            var price = request.BuildingId switch { "port" => 100, "hotel-de-ville" => 200, _ => 0 };
+            var balance = await ReadBalance(db, player.Value, token);
+            if (balance < price)
+                return Results.Problem("Solde de cristaux insuffisant.", statusCode: 409);
+            if (price > 0)
+                (await GetWallet(db, player.Value, token)).Balance = balance -= price;
 
             var serverTime = Now();
             var building = new IslandBuilding
@@ -84,7 +119,7 @@ public static class IslandEndpoints
             {
                 return Results.Problem("Cet emplacement est déjà occupé.", statusCode: 409);
             }
-            return Results.Json(new { building = State(building), serverTime }, statusCode: 201);
+            return Results.Json(new { building = State(building), serverTime, balance }, statusCode: 201);
         });
 
         app.MapDelete("/api/island/buildings", async (HttpContext http, AetherDbContext db, CancellationToken token) =>
@@ -92,7 +127,10 @@ public static class IslandEndpoints
             var player = ReadPlayer(http);
             if (player is null)
                 return Results.Problem("Ouvre ton île avant de la vider.", statusCode: 401);
+            await using var transaction = await db.Database.BeginTransactionAsync(token);
+            await LockPlayer(db, player.Value, token);
             await db.Buildings.Where(b => b.PlayerId == player).ExecuteDeleteAsync(token);
+            await transaction.CommitAsync(token);
             return Results.NoContent();
         });
     }
@@ -114,6 +152,8 @@ public static class IslandEndpoints
             var half = cells * Cell / 2;
             if (Math.Abs(foot.Hw - half) > 0.01 || Math.Abs(foot.Hd - half) > 0.01 || Math.Abs(foot.Angle) > 1e-6)
                 return $"L'emprise doit faire {cells}×{cells} cases.";
+            if (request.BuildingId == MineProduction.BuildingId && !MineGrid.Contains(foot.X, foot.Z))
+                return "Les 49 cases de la mine doivent être dans la zone constructible de Sylvaris.";
             return null;
         }
         if (SlotBuildings.TryGetValue(request.BuildingId, out var slot))
@@ -158,7 +198,29 @@ public static class IslandEndpoints
             r.Z + ax.Z * r.Hw * k.I + az.Z * r.Hd * k.J)).ToArray();
     }
 
-    private static long LockKey(Guid player) => BitConverter.ToInt64(player.ToByteArray(), 0);
+    private static Task<int> LockPlayer(AetherDbContext db, Guid player, CancellationToken token) =>
+        db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({BitConverter.ToInt64(player.ToByteArray(), 0)})", token);
+
+    private static async Task<long> ReadBalance(AetherDbContext db, Guid player, CancellationToken token) =>
+        await db.CrystalWallets.AsNoTracking().Where(w => w.PlayerId == player)
+            .Select(w => (long?)w.Balance).SingleOrDefaultAsync(token) ?? CrystalWallet.StartingBalance;
+
+    private static async Task<CrystalWallet> GetWallet(AetherDbContext db, Guid player, CancellationToken token) =>
+        await db.CrystalWallets.SingleOrDefaultAsync(w => w.PlayerId == player, token) ??
+            db.CrystalWallets.Add(new CrystalWallet { PlayerId = player }).Entity;
+
+    private static async Task<EconomyState> Economy(
+        AetherDbContext db, Guid player, MineProduction production, DateTimeOffset now, CancellationToken token)
+    {
+        var mines = await db.Buildings.AsNoTracking().Where(b => b.PlayerId == player && b.BuildingId == MineProduction.BuildingId)
+            .ToListAsync(token);
+        return new EconomyState(await ReadBalance(db, player, token), production.PerHour, production.Capacity,
+            mines.Select(mine => new MineState(mine.Id, production.Stored(mine, now), mine.HarvestVersion)).ToArray());
+    }
+
+    private sealed record HarvestRequest(long? Version);
+    private sealed record MineState(Guid Id, int Stored, long Version);
+    private sealed record EconomyState(long Balance, int PerHour, int Capacity, MineState[] Mines);
 
     private static DateTimeOffset Now() => DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
 

@@ -1,0 +1,111 @@
+{
+  "id": "villageois-base-jeu",
+  "status": "candidate",
+  "units": "meter",
+  "pivot": "entre les pieds, au sol, face à -Z glTF (-Y Blender)",
+  "dimensions_m": {
+    "x": 0.988,
+    "y": 1.834,
+    "z": 0.432
+  },
+  "triangles": 9156,
+  "rig": {
+    "bones": [
+      "root",
+      "pelvis",
+      "spine",
+      "chest",
+      "neck",
+      "head",
+      "upper_arm.R",
+      "forearm.R",
+      "hand.R",
+      "thigh.R",
+      "shin.R",
+      "foot.R",
+      "upper_arm.L",
+      "forearm.L",
+      "hand.L",
+      "thigh.L",
+      "shin.L",
+      "foot.L",
+      "prop"
+    ],
+    "notes": "cuisses rattachées au bassin ; os 'prop' = point d'attache de l'objet porté (centre de l'objet tenu à deux mains, ou creux de la main droite) ; repère du prop = repère du personnage (glTF : +Y haut, +Z avant)"
+  },
+  "clips": {
+    "attendre": {
+      "frames": 120,
+      "fps": 30,
+      "loop": true
+    },
+    "marcher": {
+      "frames": 30,
+      "fps": 30,
+      "loop": true,
+      "vitesse_m_s": 1.1
+    },
+    "porter_marcher": {
+      "frames": 32,
+      "fps": 30,
+      "loop": true,
+      "vitesse_m_s": 0.95
+    },
+    "porter_attendre": {
+      "frames": 90,
+      "fps": 30,
+      "loop": true
+    },
+    "prendre": {
+      "frames": 42,
+      "fps": 30,
+      "loop": false
+    },
+    "poser": {
+      "frames": 42,
+      "fps": 30,
+      "loop": false
+    },
+    "recolter": {
+      "frames": 78,
+      "fps": 30,
+      "loop": true
+    },
+    "arroser": {
+      "frames": 120,
+      "fps": 30,
+      "loop": true
+    },
+    "discuter": {
+      "frames": 150,
+      "fps": 30,
+      "loop": true
+    },
+    "pousser_traineau": {
+      "frames": 36,
+      "fps": 30,
+      "loop": true,
+      "vitesse_m_s": 0.9
+    },
+    "tirer_traineau": {
+      "frames": 36,
+      "fps": 30,
+      "loop": true,
+      "vitesse_m_s": 0.9
+    },
+    "entrer": {
+      "frames": 36,
+      "fps": 30,
+      "loop": false
+    },
+    "sortir": {
+      "frames": 45,
+      "fps": 30,
+      "loop": false
+    }
+  },
+  "texture_px": 1024,
+  "contract_note": "PROVISOIRE : le contrat ne couvre pas encore les personnages",
+  "blender": "5.3.0",
+  "generator": "tools/art/aether/villageois_anims.py"
+}

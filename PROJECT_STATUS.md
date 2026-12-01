@@ -33,3 +33,9 @@ Depuis la racine : `npm.cmd ci --prefix client`, puis `npm.cmd run dev --prefix 
 - La version Docker complète (`docker compose up`, port 8080) ne contient pas encore les modèles de `art/exports/` : il faut d’abord les livrer dans `assets/`.
 
 Voir [le manifeste du prototype](MANIFESTE-PROTOTYPE-CONSTRUCTION.md) et [la feuille de route](docs/ROADMAP.md).
+
+## Mine persistante sur Sylvaris
+
+Sur l'île A v2, la mine occupe 7 × 7 cases de 3 m. Le serveur vérifie l'emprise et la bordure à partir de `server/Islands/sylvaris-grid.json`. En développement, `window.__aetherProto.grid` donne l'origine du relevé et `buildable` les indices de cases. Si l'île change, refaire ce relevé et actualiser la grille serveur et son SHA-256. Les autres terrains ouverts par `?ile=` sont en mode local.
+
+La réserve de la mine démarre à la fin du chantier. Par défaut, la cadence serveur est de 100 cristaux par heure et le plafond de 500 cristaux par mine. Le clic sur la bulle verse le stock dans le solde PostgreSQL. Le port et l'hôtel de ville continuent de consommer leurs coûts existants en cristaux, désormais validés par le serveur. Le bois et la pierre restent gérés par l'économie locale du HUD.
