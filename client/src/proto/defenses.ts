@@ -199,7 +199,8 @@ export class DefenseSystem {
       inst.rootNodes.forEach(n => { (n as TransformNode).parent = body; });
       inst.animationGroups.forEach(g => g.start(true));
       raider.clips = inst.animationGroups;
-      raider.flip = /pirate/.test(DEFENSE.raiderFile) ? Math.PI : 0;
+      // Les bateaux livrés ont tous la proue vers +Z (comme dans airships.ts) : pas de demi-tour.
+      raider.flip = 0;
     } catch (e) {
       console.warn("Navire de raid provisoire :", e);
       const hull = CreateBox("raid-coque", { width: 6, height: 4, depth: 22 }, this.scene);
