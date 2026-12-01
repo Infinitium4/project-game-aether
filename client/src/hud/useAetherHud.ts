@@ -12,10 +12,11 @@ import maison from "./icons/maison.png";
 import ferme from "./icons/ferme.png";
 import mine from "./icons/mine-de-cristal.png";
 import hotel from "./icons/hotel-de-ville.png";
+import canon from "./icons/canon.png";
 
 export const HUD_ICONS: Record<string, string> = {
   cristaux, bois, pierre, villageois,
-  "maison": maison, "ferme": ferme, "mine-de-cristal": mine, "hotel-de-ville": hotel,
+  "maison": maison, "ferme": ferme, "mine-de-cristal": mine, "hotel-de-ville": hotel, "canon": canon,
   // Pas encore d'icône dédiée pour le port : la pierre qu'il fait venir par bateau.
   "port": pierre,
 };
@@ -79,7 +80,7 @@ export function useAetherHud(buildings: HudBuilding[], villagerMax: number) {
     const lack = eco.missing(state, b.id);
     const prod = rules?.produces;
     const detail = [b.cells ? `${b.cells}×${b.cells} cases` : "bord de l'île",
-      prod ? `+${prod.perMinute} ${eco.RESOURCE_LABELS[prod.resource].toLowerCase()}/min` : b.id === "maison" ? "+3 villageois" : ""]
+      prod ? `+${prod.perMinute} ${eco.RESOURCE_LABELS[prod.resource].toLowerCase()}/min` : b.id === "maison" ? "+3 villageois" : b.id === "canon" ? "défend l'île" : ""]
       .filter(Boolean).join(" · ");
     return {
       id: b.id, label: b.label, icon: HUD_ICONS[b.id] ?? maison, detail,

@@ -96,6 +96,7 @@ function Prototype() {
           <p><b>R</b> : tourner · <b>Échap</b> ou clic droit : annuler.</p>
           <p>Clic gauche glissé : tourner la vue · clic droit glissé : déplacer · molette : zoom.</p>
           <p>Clique les bulles au-dessus de la ferme, de la mine et du port pour récolter.</p>
+          <p><b>Canon de défense</b> : il vise et tire seul sur les navires de la Secte X. <b>T</b> : lancer un raid · <b>M</b> : couper le son.</p>
           {saving !== undefined && <p>{saving
             ? "Sauvegarde active : tes bâtiments restent après un rechargement."
             : "Mode local, sans sauvegarde (le serveur de sauvegarde n'est pas lancé)."}</p>}

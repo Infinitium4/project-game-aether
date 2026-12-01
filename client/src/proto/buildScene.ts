@@ -33,6 +33,7 @@ import { createDistantIslands } from "./distantIslands";
 import { AirshipFleet } from "./airships";
 import { VillageLife } from "./life";
 import { createPlaceholderPort } from "./placeholders";
+import { DefenseSystem } from "./defenses";
 import { cellKey, erode, footprintAt, Placement, snapToGrid, type Footprint, type Grid, type Slot } from "./placement";
 
 /** Pose envisagée sous le curseur. */
@@ -309,6 +310,17 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
     fleet.update(dt, clock);
   });
 
+  // --- Défenses (canons) et raid de test de la Secte X -------------------------------------------
+  const defenses = new DefenseSystem(scene, {
+    camera, shadows, template, onStatus: text => cb.onStatus(text),
+    center: new Vector3(panArea.x, 0, panArea.z),
+    islandRadius,
+    // Hauteur du sol bâti (moyenne des emplacements), pas le sommet des arbres.
+    islandTop: [...slotY.values()].reduce((a, b) => a + b, 0) / Math.max(1, slotY.size),
+  });
+  disposers.push(() => defenses.dispose());
+  scene.onBeforeRenderObservable.add(() => defenses.update(engine.getDeltaTime() / 1000));
+
   /** Le port tourne ses quais vers le vide (dir_vide de BUILD_PORT, sinon à l'opposé du centre de l'île), plus R. */
   function facingFor(type: BuildingType | undefined, x: number, z: number, slotId?: string) {
     if (type?.id !== "port") return rotation;
@@ -332,6 +344,8 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
     inst.animationGroups.forEach(g => g.stop());
     const idle = inst.animationGroups.find(g => /idle$/i.test(g.name));
     idle?.start(true);
+    // Les autres clips (ex. « tir » du canon) restent disponibles pour le code du bâtiment.
+    holder.metadata = { animationGroups: inst.animationGroups };
     holder.onDisposeObservable.add(() => inst.animationGroups.forEach(g => g.dispose()));
     return holder;
   }
@@ -379,6 +393,10 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
         cb.onStatus(docks > 0
           ? `Port aérien ouvert sur ${where} : ${docks} quai(s), les bateaux volants arrivent.`
           : `Port aérien sur ${where}, mais son modèle n'a aucun nœud DOCK_xx : pas de bateaux.`);
+      }
+      if (type.id === "canon") {
+        defenses.add(key, done);
+        cb.onStatus("Canon de défense prêt : il tirera sur les navires de la Secte X.");
       }
       life.add({ key, type: type.id, node: done, fp: c.fp, angle: c.angle, y: c.pos.y });
       const top = done.getHierarchyBoundingVectors(true);
@@ -614,6 +632,11 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
     const key = info.event.key.toLowerCase();
     if (key === "escape") void select(undefined);
     if (key === "r" && ghost) { rotation = (rotation + Math.PI / 2) % (Math.PI * 2); updateGhost(); }
+    if (key === "t") {
+      if (defenses.cannonCount === 0) cb.onStatus("Pose d'abord un canon de défense pour repousser un raid.");
+      else defenses.raidNow();
+    }
+    if (key === "m") cb.onStatus(defenses.toggleMute() ? "Son coupé (M pour le remettre)." : "Son activé.");
   });
   disposers.push(() => scene.onKeyboardObservable.remove(keyObs));
   const noMenu = (e: Event) => e.preventDefault();
@@ -645,6 +668,7 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
       scene,
       get crowd() { return crowd; },
       fleet,
+      defenses,
       get life() { return life; },
       playingClips: () => scene.animationGroups.filter(g => g.isPlaying).map(g => g.name.replace(/^.*-/, "")),
     };
@@ -719,6 +743,7 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
       timers.forEach(t => window.clearTimeout(t));
       timers.clear();
       fleet.clear();
+      defenses.clear();
       placed.forEach(n => n.dispose());
       placed.clear();
       obstacles.clear();

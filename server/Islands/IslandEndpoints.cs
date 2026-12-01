@@ -18,7 +18,7 @@ public static class IslandEndpoints
     /// <summary>Côté de l'emprise en cases (bâtiments de la grille), comme catalog.ts du client.</summary>
     private static readonly Dictionary<string, int> GridCells = new(StringComparer.Ordinal)
     {
-        ["maison"] = 4, ["ferme"] = 6, ["mine-de-cristal"] = 7, ["hotel-de-ville"] = 8,
+        ["maison"] = 4, ["ferme"] = 6, ["mine-de-cristal"] = 7, ["hotel-de-ville"] = 8, ["canon"] = 3,
     };
     /// <summary>Bâtiments aimantés à un emplacement d'ancrage, et l'emplacement accepté.</summary>
     private static readonly Dictionary<string, string> SlotBuildings = new(StringComparer.Ordinal)

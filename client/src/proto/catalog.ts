@@ -21,7 +21,34 @@ export const BUILDINGS: BuildingType[] = [
   // Ses points d'amarrage sont les nœuds DOCK_01, DOCK_02… du modèle.
   { id: "port", label: "Port aérien", file: "port/port.glb", siteFile: "port/port-chantier.glb", color: "#6fb6e8", slotRadius: 5, cells: 0 },
   { id: "hotel-de-ville", label: "Hôtel de ville", file: "batiments/hotel-de-ville.glb", siteFile: "batiments/hotel-de-ville-chantier.glb", color: "#e8d9a8", slotRadius: 11, cells: 8 },
+  // Défense : art/exports/defenses/canon.glb (nœuds TOURELLE, CANON_PIVOT, MUZZLE, clip « tir »).
+  { id: "canon", label: "Canon de défense", file: "defenses/canon.glb", siteFile: "defenses/canon-chantier.glb", color: "#e0a24a", slotRadius: 4, cells: 3 },
 ];
+
+/** Réglages des canons et du raid de test de la Secte X (?raids=off dans l'adresse pour le couper). */
+export const DEFENSE = {
+  /** Portée de tir (m) et cadence (s entre deux tirs). */
+  range: 150,
+  reload: 2.6,
+  /** Vitesse moyenne du boulet (m/s) et gravité appliquée (m/s²). */
+  ballSpeed: 55,
+  gravity: 20,
+  /** Imprécision du tir (fraction de la vitesse) : certains boulets manquent. */
+  spread: 0.025,
+  /** Vitesse de rotation de la tourelle (rad/s) et limites de hausse (rad). */
+  turnSpeed: 1.6,
+  minPitch: -0.2,
+  maxPitch: 0.85,
+  /** Raid : premier raid après la pose du premier canon, puis délai entre deux raids (s). */
+  firstRaid: 6,
+  raidEvery: 30,
+  raiderFile: "port/bateau-pirate-sombre.glb",
+  /** Touches avant de couler, vitesse (m/s), rayon de touche (m), distance de ronde hors de l'île (m). */
+  raiderHp: 5,
+  raiderSpeed: 9,
+  hitRadius: 9,
+  orbitMargin: 35,
+};
 
 export const VILLAGER_FILE = "personnages/villageois-base-jeu.glb";
 /** Villageois présents au départ, puis ajoutés à chaque maison terminée (jusqu'au maximum). */

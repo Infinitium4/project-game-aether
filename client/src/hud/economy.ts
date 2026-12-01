@@ -24,6 +24,7 @@ export const RULES: Record<string, BuildingRules> = {
   "mine-de-cristal": { cost: { bois: 250, pierre: 150 }, xp: 40, produces: { resource: "cristaux", perMinute: 60, storage: 90 } },
   "port": { cost: { bois: 400, pierre: 250, cristaux: 100 }, xp: 60, produces: { resource: "pierre", perMinute: 90, storage: 150 } },
   "hotel-de-ville": { cost: { bois: 500, pierre: 400, cristaux: 200 }, xp: 80, addsCapacity: 1500 },
+  "canon": { cost: { bois: 150, pierre: 250, cristaux: 50 }, xp: 35 },
 };
 
 export const START_STOCK: Stock = { cristaux: 300, bois: 900, pierre: 600 };
