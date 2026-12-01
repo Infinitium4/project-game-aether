@@ -5,3 +5,9 @@ obj/
 .env
 *.blend1
 __pycache__/
+
+# Sauvegardes locales, archives et bundles de transfert (ne pas pousser)
+*sauvegarde*
+*.zip
+*.bundle
+*.tgz
