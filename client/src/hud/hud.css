@@ -1,0 +1,296 @@
+/* HUD Aether, couleurs de Sylvaris (émeraude, turquoise, ivoire, or, violet floral).
+   Tout est préfixé ah- pour ne pas gêner le reste du jeu. Titres et chiffres en Lilita One,
+   textes en Nunito (chargées dans index.html, polices du système si hors ligne). */
+.ah-root {
+  --ah-emerald: #1f8a63;
+  --ah-emerald-deep: #0d3f31;
+  --ah-turquoise: #3ccfc4;
+  --ah-ivory: #f6efd9;
+  --ah-parchment: #fbf3dc;
+  --ah-gold: #e6bd4f;
+  --ah-gold-light: #ffe596;
+  --ah-gold-deep: #9a6b1c;
+  --ah-violet: #9b6fd6;
+  --ah-ink: #0b2a22;
+  --ah-red: #d9533f;
+  --ah-panel: linear-gradient(180deg, rgba(20, 74, 58, .92), rgba(8, 38, 30, .92));
+  --ah-title: "Lilita One", "Trebuchet MS", "Segoe UI", system-ui, sans-serif;
+  --ah-text: "Nunito", "Trebuchet MS", "Segoe UI", system-ui, sans-serif;
+  position: absolute; inset: 0; pointer-events: none; z-index: 5;
+  font: 800 15px var(--ah-text); color: var(--ah-ivory);
+  user-select: none; -webkit-font-smoothing: antialiased;
+}
+.ah-root button, .ah-root section, .ah-root nav, .ah-root aside, .ah-root .ah-backdrop { pointer-events: auto; }
+.ah-root section.ah-counters, .ah-root .ah-messages, .ah-root .ah-player { pointer-events: none; }
+.ah-root .ah-messages button { pointer-events: auto; }
+:where(.ah-root) button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.ah-root :focus-visible { outline: 3px solid var(--ah-turquoise); outline-offset: 3px; }
+.ah-outline { font-family: var(--ah-title); font-weight: 400; letter-spacing: .3px; paint-order: stroke fill; -webkit-text-stroke: 4px var(--ah-ink); text-shadow: 0 2px 0 var(--ah-ink); }
+.ah-icon { width: 60%; height: 60%; display: block; }
+
+/* --- Joueur ------------------------------------------------------------------------------ */
+.ah-player { position: absolute; top: 12px; left: 12px; display: flex; align-items: center; }
+.ah-level {
+  position: relative; z-index: 1; width: 62px; height: 68px; display: grid; place-items: center;
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+  background: linear-gradient(160deg, var(--ah-gold-light), var(--ah-gold) 45%, var(--ah-gold-deep));
+  filter: drop-shadow(0 3px 0 var(--ah-ink));
+}
+.ah-level::before {
+  content: ""; position: absolute; inset: 5px;
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+  background: radial-gradient(circle at 35% 25%, #8ff0d4, var(--ah-emerald) 50%, var(--ah-emerald-deep));
+}
+.ah-level span { position: relative; font: 26px var(--ah-title); paint-order: stroke fill; -webkit-text-stroke: 4px var(--ah-ink); }
+.ah-player-info {
+  margin-left: -14px; padding: 6px 16px 8px 24px; min-width: 210px;
+  border-radius: 0 14px 14px 0; border: 2px solid rgba(230, 189, 79, .7); border-left: 0;
+  background: var(--ah-panel); box-shadow: 0 3px 0 rgba(0, 0, 0, .35);
+}
+.ah-player-info strong { display: block; font-size: 17px; }
+.ah-xp { position: relative; height: 18px; margin-top: 4px; border-radius: 9px; background: rgba(0, 0, 0, .5); border: 2px solid var(--ah-ink); overflow: hidden; }
+.ah-xp i { position: absolute; inset: 0 auto 0 0; border-radius: 7px; background: linear-gradient(#b9fff5, var(--ah-turquoise) 50%, #1b9d93); transition: width .5s; }
+.ah-xp i::after { content: ""; position: absolute; left: 4px; right: 4px; top: 2px; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .45); }
+.ah-xp span { position: relative; display: block; text-align: center; font: 12px/14px var(--ah-title); color: #fff; paint-order: stroke fill; -webkit-text-stroke: 3px var(--ah-ink); }
+
+/* --- Compteurs du village ------------------------------------------------------------------- */
+.ah-counters { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); display: flex; gap: 18px; }
+.ah-counter {
+  display: flex; align-items: center; height: 38px; padding: 0 16px 0 4px; border-radius: 19px;
+  background: var(--ah-panel); border: 2px solid rgba(230, 189, 79, .7); box-shadow: 0 3px 0 rgba(0, 0, 0, .35);
+}
+.ah-counter img { width: 46px; height: 46px; margin: -8px 4px -8px -14px; filter: drop-shadow(0 2px 0 rgba(0, 0, 0, .45)); }
+.ah-counter span { font-size: 20px; }
+
+/* --- Ressources ----------------------------------------------------------------------------- */
+.ah-resources { position: absolute; top: 12px; right: 12px; display: flex; flex-direction: column; gap: 14px; align-items: flex-end; }
+.ah-res { position: relative; display: flex; align-items: center; }
+.ah-res-bar {
+  position: relative; width: 220px; height: 34px; margin-right: -16px; border-radius: 17px 0 0 17px;
+  background: rgba(4, 22, 18, .78); border: 3px solid var(--ah-ink); overflow: hidden;
+  box-shadow: 0 3px 0 rgba(0, 0, 0, .35);
+}
+.ah-res-bar i { position: absolute; inset: 2px auto 2px 2px; border-radius: 13px 0 0 13px; transition: width .5s cubic-bezier(.2, .9, .3, 1.2); }
+.ah-res-bar i::after { content: ""; position: absolute; left: 6px; right: 6px; top: 3px; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, .4); }
+.ah-res-cristaux .ah-res-bar i { background: linear-gradient(#b5fff8, var(--ah-turquoise) 50%, #168c86); }
+.ah-res-bois .ah-res-bar i { background: linear-gradient(#f1c58c, #c3833f 50%, #7a4a22); }
+.ah-res-pierre .ah-res-bar i { background: linear-gradient(#ece9f6, #aaa2c9 50%, #625b88); }
+.ah-res-bar span { position: absolute; right: 26px; top: 0; line-height: 28px; font-size: 21px; }
+.ah-res-bar em { position: absolute; left: 12px; top: 0; line-height: 28px; font: 13px var(--ah-title); color: var(--ah-gold-light); text-transform: uppercase; paint-order: stroke fill; -webkit-text-stroke: 3px var(--ah-ink); }
+.ah-cap { position: absolute; right: 54px; bottom: -13px; font: 11px var(--ah-title); color: var(--ah-ivory); opacity: .9; paint-order: stroke fill; -webkit-text-stroke: 3px var(--ah-ink); }
+.ah-res-icon { position: relative; width: 52px; height: 52px; filter: drop-shadow(0 3px 0 rgba(0, 0, 0, .45)); }
+.ah-plus {
+  width: 30px; height: 30px; margin-right: 8px; padding: 0; display: grid; place-items: center;
+  border: 3px solid var(--ah-ink); border-radius: 9px; color: #fff;
+  background: linear-gradient(#8ff0b7, #2fb36f 55%, #1b7a4a); box-shadow: 0 3px 0 var(--ah-ink), inset 0 2px 0 rgba(255, 255, 255, .45);
+  transition: transform .08s;
+}
+.ah-plus:hover { transform: translateY(-1px) scale(1.05); }
+.ah-plus:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--ah-ink); }
+.ah-plus .ah-icon { width: 70%; height: 70%; }
+
+/* --- Boutons ronds -------------------------------------------------------------------------- */
+.ah-left { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 16px; }
+.ah-round {
+  width: 64px; height: 64px; padding: 0; display: grid; place-items: center; border-radius: 50%;
+  border: 3px solid var(--ah-ink); color: var(--ah-emerald-deep);
+  background: radial-gradient(circle at 40% 28%, #fffbe6, var(--ah-gold) 58%, var(--ah-gold-deep));
+  box-shadow: 0 4px 0 var(--ah-ink), inset 0 -4px 0 rgba(0, 0, 0, .18), inset 0 3px 0 rgba(255, 255, 255, .5);
+  transition: transform .08s;
+}
+.ah-round.ah-small { width: 52px; height: 52px; }
+.ah-round:hover, .ah-shop:hover:not(:disabled), .ah-attack:hover { transform: translateY(-2px) scale(1.03); }
+.ah-round:active, .ah-shop:active:not(:disabled), .ah-attack:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--ah-ink); }
+.ah-round[aria-pressed="true"] { background: radial-gradient(circle at 40% 28%, #efe4ff, var(--ah-violet) 62%, #5c3a91); color: var(--ah-ivory); }
+
+/* --- Gros boutons (attaque, boutique) ------------------------------------------------------- */
+.ah-bottom-left { position: absolute; left: 14px; bottom: 16px; display: flex; align-items: flex-end; gap: 12px; }
+.ah-bottom-right { position: absolute; right: 14px; bottom: 16px; display: flex; align-items: flex-end; gap: 12px; }
+.ah-tools { display: flex; gap: 12px; }
+.ah-attack, .ah-shop {
+  position: relative; width: 118px; height: 118px; padding: 8px 0 8px; display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+  border: 3px solid var(--ah-ink); border-radius: 22px; overflow: visible;
+  transition: transform .08s;
+}
+.ah-attack::before, .ah-shop::before { /* reflet */
+  content: ""; position: absolute; left: 8px; right: 8px; top: 6px; height: 38%; border-radius: 16px 16px 40% 40%;
+  background: linear-gradient(rgba(255, 255, 255, .45), rgba(255, 255, 255, 0)); pointer-events: none;
+}
+.ah-attack {
+  color: var(--ah-ivory);
+  background: linear-gradient(165deg, #d1b2ff, var(--ah-violet) 42%, #4f2c86);
+  box-shadow: 0 6px 0 var(--ah-ink), inset 0 0 0 3px rgba(255, 229, 150, .9);
+}
+.ah-attack .ah-icon { width: 64px; height: 64px; color: #fff; filter: drop-shadow(0 3px 0 var(--ah-ink)); }
+.ah-attack span { font-size: 21px; }
+.ah-shop {
+  color: var(--ah-emerald-deep);
+  background: linear-gradient(165deg, #fff6cc, var(--ah-gold) 42%, var(--ah-gold-deep));
+  box-shadow: 0 6px 0 var(--ah-ink), inset 0 0 0 3px rgba(255, 255, 255, .75);
+}
+.ah-shop .ah-icon { width: 68px; height: 68px; filter: drop-shadow(0 3px 0 rgba(0, 0, 0, .3)); }
+.ah-shop span { font-size: 22px; color: #fff; }
+.ah-shop:disabled { filter: grayscale(.7); opacity: .7; cursor: default; }
+.ah-shop[aria-expanded="true"] { background: linear-gradient(165deg, #c4fbe9, var(--ah-emerald) 48%, var(--ah-emerald-deep)); color: var(--ah-ivory); }
+.ah-pip {
+  position: absolute; top: -12px; right: -12px; min-width: 34px; height: 34px; padding: 0 6px; display: grid; place-items: center;
+  border-radius: 50%; border: 3px solid #fff; background: radial-gradient(circle at 40% 30%, #ff8a73, var(--ah-red) 60%, #8f2618); color: #fff;
+  font: 18px var(--ah-title); box-shadow: 0 3px 0 var(--ah-ink); animation: ah-pulse 1.6s ease-in-out infinite;
+}
+@keyframes ah-pulse { 50% { transform: scale(1.12); } }
+
+/* --- Messages ------------------------------------------------------------------------------- */
+.ah-messages { position: absolute; left: 50%; top: 68px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 10px; width: min(560px, calc(100% - 560px)); min-width: 280px; }
+.ah-toast {
+  margin: 0; padding: 8px 20px; border-radius: 14px; max-width: 100%;
+  background: linear-gradient(var(--ah-parchment), #eadbb2); color: var(--ah-ink);
+  border: 3px solid var(--ah-ink); box-shadow: 0 4px 0 rgba(11, 42, 34, .6), inset 0 0 0 2px var(--ah-gold);
+  font-size: 15px; text-align: center; animation: ah-pop .25s cubic-bezier(.2, .9, .3, 1.4);
+}
+@keyframes ah-pop { from { transform: scale(.85); opacity: 0; } }
+.ah-placing {
+  display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 6px; border-radius: 16px;
+  background: var(--ah-panel); border: 3px solid var(--ah-gold); box-shadow: 0 4px 0 var(--ah-ink);
+  animation: ah-pop .25s cubic-bezier(.2, .9, .3, 1.4);
+}
+.ah-placing img { width: 42px; height: 42px; filter: drop-shadow(0 2px 0 rgba(0, 0, 0, .4)); }
+.ah-placing > span { display: flex; flex-direction: column; line-height: 1.15; }
+.ah-placing b { font: 18px var(--ah-title); font-weight: 400; }
+.ah-placing small { font-size: 12px; opacity: .85; }
+.ah-placing small kbd { font: 11px var(--ah-title); padding: 0 5px; border-radius: 4px; background: var(--ah-ivory); color: var(--ah-ink); }
+.ah-placing button {
+  margin-left: 6px; padding: 6px 12px; border: 3px solid var(--ah-ink); border-radius: 11px;
+  background: linear-gradient(#ff9f8c, var(--ah-red) 55%, #9c2c1c); color: #fff; font: 15px var(--ah-title);
+  box-shadow: 0 3px 0 var(--ah-ink);
+}
+.ah-placing button kbd { font: 11px var(--ah-text); opacity: .85; }
+.ah-help {
+  position: absolute; right: 150px; bottom: 90px; max-width: 340px; padding: 12px 16px 10px; border-radius: 16px;
+  background: linear-gradient(var(--ah-parchment), #eadbb2); color: var(--ah-ink);
+  border: 3px solid var(--ah-ink); box-shadow: 0 5px 0 rgba(11, 42, 34, .6), inset 0 0 0 2px var(--ah-gold);
+  font-size: 13.5px; line-height: 1.45; animation: ah-pop .2s ease-out;
+}
+.ah-help h3 { margin: 0 0 6px; font: 400 19px var(--ah-title); color: var(--ah-emerald-deep); }
+.ah-help p { margin: 0 0 5px; }
+.ah-help b { color: var(--ah-emerald); }
+.ah-errors { position: absolute; left: 150px; bottom: 16px; max-width: 420px; max-height: 30vh; overflow: auto; padding: 6px 10px; border-radius: 8px; background: rgba(60, 10, 10, .78); color: #ffc4b8; font: 11px ui-monospace, monospace; white-space: pre-wrap; }
+.ah-errors p { margin: 2px 0; }
+
+/* --- Panneau des bâtiments ------------------------------------------------------------------- */
+.ah-backdrop { position: absolute; inset: 0; z-index: 2; background: radial-gradient(ellipse at 50% 80%, rgba(4, 22, 18, .55), rgba(4, 22, 18, .25)); animation: ah-fade .15s ease-out; }
+@keyframes ah-fade { from { opacity: 0; } }
+.ah-shop-panel {
+  position: absolute; z-index: 3; left: 50%; bottom: 152px; transform: translateX(-50%); width: min(980px, calc(100% - 28px));
+  padding: 0 16px 16px; border-radius: 22px; border: 3px solid var(--ah-ink);
+  background:
+    radial-gradient(ellipse at 50% 0, rgba(60, 207, 196, .18), transparent 60%),
+    linear-gradient(#155440, #0a2e25);
+  box-shadow: 0 7px 0 var(--ah-ink), inset 0 0 0 3px var(--ah-gold), inset 0 0 0 6px rgba(11, 42, 34, .8);
+  animation: ah-rise .2s cubic-bezier(.2, .9, .3, 1.2);
+}
+@keyframes ah-rise { from { transform: translate(-50%, 24px); opacity: 0; } }
+.ah-shop-panel header { position: relative; display: flex; justify-content: center; align-items: center; margin: -22px 0 10px; min-height: 46px; }
+.ah-shop-panel h2 {
+  margin: 0; padding: 4px 34px 6px; font-size: 26px; color: #fff;
+  background: linear-gradient(var(--ah-gold-light), var(--ah-gold) 50%, var(--ah-gold-deep));
+  border: 3px solid var(--ah-ink); border-radius: 14px; box-shadow: 0 4px 0 var(--ah-ink);
+  clip-path: polygon(0 0, 100% 0, 96% 50%, 100% 100%, 0 100%, 4% 50%);
+}
+.ah-shop-panel header p { position: absolute; left: 6px; bottom: -14px; margin: 0; font-size: 11px; opacity: 0; }
+.ah-close {
+  position: absolute; right: -6px; top: 14px; width: 42px; height: 42px; padding: 0; display: grid; place-items: center;
+  border: 3px solid var(--ah-ink); border-radius: 50%; color: #fff;
+  background: radial-gradient(circle at 40% 30%, #ff9f8c, var(--ah-red) 60%, #8f2618); box-shadow: 0 3px 0 var(--ah-ink);
+}
+.ah-close:hover { transform: scale(1.06); }
+.ah-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 14px; padding-top: 4px; }
+.ah-card {
+  --accent: var(--ah-emerald); --accent-light: #9ff0cf;
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 0 0 0; overflow: hidden;
+  border: 3px solid var(--ah-ink); border-radius: 16px; color: var(--ah-ink);
+  background: linear-gradient(var(--ah-parchment), #ecdfb8); box-shadow: 0 5px 0 var(--ah-ink);
+  transition: transform .1s, box-shadow .1s;
+}
+.ah-card-maison { --accent: #2a9d7a; --accent-light: #a6f3d8; }
+.ah-card-ferme { --accent: #c8932f; --accent-light: #ffe3a1; }
+.ah-card-mine-de-cristal { --accent: #7c55c4; --accent-light: #dcc8ff; }
+.ah-card-port { --accent: #2f86c8; --accent-light: #b8e2ff; }
+.ah-card-hotel-de-ville { --accent: #b5822a; --accent-light: #fff0c2; }
+.ah-card:hover:not([aria-disabled="true"]) { transform: translateY(-4px); box-shadow: 0 9px 0 var(--ah-ink); }
+.ah-card:active:not([aria-disabled="true"]) { transform: translateY(2px); box-shadow: 0 2px 0 var(--ah-ink); }
+.ah-card-art {
+  position: relative; width: 100%; height: 104px; display: grid; place-items: center; margin-bottom: 4px;
+  background: radial-gradient(circle at 50% 60%, var(--accent-light), var(--accent) 75%);
+  border-bottom: 3px solid var(--ah-ink);
+}
+.ah-card-art::after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 40%; background: linear-gradient(rgba(255, 255, 255, .35), transparent); }
+.ah-card-art img { position: relative; z-index: 1; width: 84px; height: 84px; filter: drop-shadow(0 4px 0 rgba(0, 0, 0, .3)); transition: transform .15s; }
+.ah-card:hover:not([aria-disabled="true"]) .ah-card-art img { transform: scale(1.08) rotate(-3deg); }
+.ah-card strong { font-size: 18px; color: #fff; }
+.ah-card small { padding: 0 8px; min-height: 30px; font-size: 11.5px; font-weight: 800; line-height: 1.3; text-align: center; color: #5b5440; }
+.ah-costs {
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 10px; width: 100%; margin-top: auto; padding: 6px 6px 7px;
+  background: linear-gradient(#174a3c, #0b2e25); border-top: 3px solid var(--ah-ink);
+}
+.ah-costs span { display: flex; align-items: center; gap: 3px; font: 16px var(--ah-title); color: #fff; paint-order: stroke fill; -webkit-text-stroke: 3px var(--ah-ink); }
+.ah-costs img { width: 22px; height: 22px; }
+.ah-costs .ah-missing { color: #ff7b66; }
+.ah-card[aria-disabled="true"] { cursor: not-allowed; }
+.ah-card[aria-disabled="true"] .ah-card-art { filter: grayscale(.8) brightness(.85); }
+.ah-lock {
+  position: absolute; left: 6px; right: 6px; top: 70px; z-index: 2; padding: 3px 6px; border-radius: 8px;
+  background: rgba(143, 38, 24, .92); border: 2px solid var(--ah-ink); color: #fff;
+  font-size: 11px; font-style: normal; line-height: 1.2; text-align: center;
+}
+
+/* --- Bulles au-dessus des bâtiments ---------------------------------------------------------- */
+.ah-bubbles { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.ah-bubble {
+  position: absolute; left: 0; top: -14px; display: flex; align-items: center; gap: 4px; padding: 3px 12px 3px 4px;
+  border: 3px solid var(--ah-ink); border-radius: 18px; background: linear-gradient(var(--ah-parchment), #e6d6a8);
+  box-shadow: 0 3px 0 var(--ah-ink); font: 17px var(--ah-title); white-space: nowrap; pointer-events: auto; color: var(--ah-ink);
+  transition: filter .1s;
+}
+.ah-bubble:hover { filter: brightness(1.08); }
+.ah-bubble::after { content: ""; position: absolute; left: 50%; bottom: -10px; margin-left: -7px; border: 7px solid transparent; border-top-color: var(--ah-ink); border-bottom: 0; }
+.ah-bubble img { width: 30px; height: 30px; margin: -4px 0; filter: drop-shadow(0 2px 0 rgba(0, 0, 0, .3)); }
+.ah-bubble.ah-full { background: linear-gradient(var(--ah-gold-light), var(--ah-gold)); animation: ah-bob 1s ease-in-out infinite; }
+@keyframes ah-bob { 50% { margin-top: -6px; } }
+
+/* --- Petits écrans --------------------------------------------------------------------------- */
+@media (max-width: 1100px) {
+  .ah-messages { width: calc(100% - 28px); top: auto; bottom: 150px; }
+}
+@media (max-width: 900px), (max-height: 560px) {
+  .ah-player-info { min-width: 0; }
+  .ah-counters { top: 12px; left: auto; right: 12px; transform: none; flex-direction: column; gap: 8px; align-items: flex-end; }
+  .ah-resources { top: auto; right: auto; left: 12px; top: 92px; align-items: flex-start; gap: 12px; }
+  .ah-res { flex-direction: row-reverse; }
+  .ah-res-bar { width: 140px; height: 30px; margin: 0 0 0 -16px; border-radius: 0 15px 15px 0; }
+  .ah-res-bar i { inset: 2px 2px 2px 14px; border-radius: 0 11px 11px 0; }
+  .ah-res-bar span { line-height: 24px; font-size: 18px; right: 12px; }
+  .ah-res-icon { width: 42px; height: 42px; }
+  .ah-plus { margin: 0 0 0 8px; width: 26px; height: 26px; }
+  .ah-cap { display: none; }
+  .ah-left { top: auto; left: 232px; bottom: 16px; transform: none; flex-direction: row; gap: 12px; }
+  .ah-round { width: 48px; height: 48px; }
+  .ah-round.ah-small { width: 44px; height: 44px; }
+  .ah-attack, .ah-shop { width: 90px; height: 90px; border-radius: 18px; }
+  .ah-attack .ah-icon, .ah-shop .ah-icon { width: 44px; height: 44px; }
+  .ah-attack span, .ah-shop span { font-size: 17px; }
+  .ah-messages { bottom: 116px; }
+  .ah-shop-panel { bottom: 112px; padding: 0 12px 12px; }
+  .ah-shop-panel h2 { font-size: 21px; }
+  .ah-cards { grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: 150px; overflow-x: auto; padding-bottom: 6px; }
+  .ah-card-art { height: 70px; }
+  .ah-card-art img { width: 56px; height: 56px; }
+  .ah-lock { top: 40px; }
+  .ah-help { right: 12px; left: 12px; bottom: 116px; max-width: none; }
+}
+@media (max-height: 560px) {
+  .ah-card small { display: none; }
+  .ah-card strong { font-size: 16px; padding-bottom: 4px; }
+}
+@media (max-width: 700px) {
+  .ah-left { display: none; }
+}

@@ -22,7 +22,10 @@
     "family": {
       "enum": [
         "islands",
-        "props"
+        "props",
+        "buildings",
+        "characters",
+        "decor"
       ]
     },
     "triangles": {
@@ -77,6 +80,63 @@
           },
           "materials": {
             "maximum": 2
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "family": {
+            "const": "buildings"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "triangles": {
+            "maximum": 8000
+          },
+          "materials": {
+            "maximum": 2
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "family": {
+            "const": "characters"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "triangles": {
+            "maximum": 10000
+          },
+          "materials": {
+            "maximum": 2
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "family": {
+            "const": "decor"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "triangles": {
+            "maximum": 5000
+          },
+          "materials": {
+            "maximum": 4
           }
         }
       }

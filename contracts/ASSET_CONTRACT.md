@@ -1,24 +1,26 @@
-# Livraison artistique v1
+# Contrat de livraison artistique
 
-Claude livre `assets/<family>/<id>.glb` et le manifeste adjacent `<id>.json` conforme à asset.schema.json. Premier couple attendu dans assets/islands sous le nom ile-demonstration. Le visualiseur accepte directement le GLB local. Pour intégrer un export validé à la scène, Codex copie le GLB dans client/public/assets en conservant famille et nom. Les sources restent dans art/blender et les nouveaux scripts dans tools/art.
+Chaque livraison contient `assets/<famille>/<id>.glb` et le manifeste adjacent `<id>.json` validé par [le schéma](asset.schema.json). La première île se nomme `assets/islands/ile-demonstration.glb`. Pour les variantes chantier, livrer une paire distincte avec le suffixe `-chantier`. Les sources, la calibration et les exports de travail restent sous `art/`.
 
-GLB 2 autonome, textures incorporées, PBR métallique/rugosité. Unité métrique, +Z dans Blender, +Y dans glTF. Appliquer rotation et échelle. Placer l’origine au centre de la surface jouable pour une île et au point d’appui pour un accessoire. Viser 45 000 triangles, quatre matériaux et 2048 px pour une île, 2 000 triangles, deux matériaux et 1024 px pour un accessoire. Inspecter couleurs, pivot et silhouette après réimport.
+| Famille | Triangles maximum | Matériaux maximum | Texture par dimension |
+| --- | ---: | ---: | ---: |
+| `islands` (île du joueur) | 45 000 | 4 | 2048 px |
+| `buildings` (bâtiments et chantiers) | 8 000 | 2 | 1024 px |
+| `characters` (personnages de jeu) | 10 000 | 2 | 1024 px |
+| `decor` (îles de décor) | 5 000 | 4 | 1024 px |
+| `props` (accessoires) | 2 000 | 2 | 1024 px |
+
+GLB 2 autonome, PBR métallique/rugosité, textures incorporées. Les prototypes peuvent utiliser les couleurs de sommet. Pour les livraisons jouables de l’île A, utiliser la version texturée. Une unité représente un mètre. Blender utilise +Z en haut et glTF +Y. Appliquer les transformations avant export.
+
+- Îles du joueur. Pivot au centre du plateau à hauteur du sol. Les nœuds `BUILD_xx` portent un rayon en mètres dans `extras.radius`. Garder les ancres de cascade et de tour.
+- Bâtiments. Pivot au sol. La façade regarde -Y dans Blender, soit +Z dans glTF avec l’export standard. Un chantier partage le pivot et l’orientation du bâtiment terminé.
+- Personnages. Pivot entre les pieds. Fournir un maillage skinné et les clips nommés `idle` et `walk`. L’exemple de villageois utilise 18 os et 30 i/s.
+- Îles de décor. Pivot stable. Les ancres de construction sont réservées aux îles du joueur.
 
 Exemple de manifeste
 
 ```json
-{"version":1,"family":"islands","id":"ile-demonstration","triangles":12500,"materials":3,"blender":"5.3.0","credits":"Modèle et textures originaux"}
+{"version":1,"family":"islands","id":"ile-demonstration","triangles":42155,"materials":4,"blender":"5.3.0","credits":"Modèle et textures originaux"}
 ```
 
-## Vérifier un manifeste
-
-Depuis la racine, installer les dépendances avec 
-pm ci --prefix tools/dev, puis exécuter 
-ode tools/dev/validate-assets.mjs assets/islands/ile-demonstration.json. Le contrôle porte sur les valeurs déclarées dans le JSON. Mesurer séparément le GLB dans Blender et dans le visualiseur.
-
-Depuis la racine, la commande 
-ode tools/dev/check-deliveries.mjs vérifie chaque paire GLB/JSON, le chemin, la structure glTF et la concordance des nombres de triangles et de matériaux. Elle est exécutée en intégration continue. Le cadrage, le pivot et la qualité visuelle restent à inspecter dans le visualiseur.
-
-## Comparaison des îles du Sprint 01
-
-La cible artistique du modèle principal est de 40 000 triangles, avec un plafond de 45 000 pour la livraison. Les prototypes peuvent utiliser uniquement COLOR_0. Incorporer les textures employées dans le GLB. Indiquer la version effective de Blender ou de bpy dans le manifeste. Conserver les LOD de travail, la calibration et les métadonnées supplémentaires sous art/. Comparer les trois propositions au même cadrage avant la sélection et mesurer ensuite la version retenue en navigateur.
+Inscrire les nombres mesurés et la version Blender ou bpy qui a produit le GLB. Depuis la racine, lancer `npm ci --prefix tools/dev`, puis `node tools/dev/check-deliveries.mjs`. Le contrôle compare les budgets déclarés aux mesures du fichier, vérifie les paires et contrôle le squelette et les clips des personnages. Dans Blender et Babylon, vérifier également les dimensions des textures, le pivot, l’orientation, les matériaux et la lisibilité à la distance de jeu.

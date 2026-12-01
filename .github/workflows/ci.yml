@@ -1,4 +1,4 @@
-name: Sprint 00
+name: Integration Aether
 on: [push, pull_request]
 jobs:
   integration:
@@ -15,7 +15,7 @@ jobs:
       - run: node tools/dev/check-deliveries.mjs
       - run: docker compose up -d --build --wait
       - run: curl --retry 15 --retry-all-errors --retry-delay 2 --fail http://localhost:8080/api/ready
-      - run: node --test tools/dev/health.test.mjs
+      - run: node --test tools/dev/health.test.mjs tools/dev/island.test.mjs tools/dev/mine.test.mjs
       - if: failure()
         run: docker compose logs
       - if: always()

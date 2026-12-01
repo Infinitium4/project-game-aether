@@ -6,7 +6,6 @@
 .env
 
 art/
-assets/
 tools/art/
 **/*.blend
 **/*.blend1

@@ -1,3 +1,4 @@
+using Aether.Islands;
 using Aether.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -6,6 +7,7 @@ var connection = builder.Configuration.GetConnectionString("Aether");
 if (!string.IsNullOrWhiteSpace(connection))
     builder.Services.AddDbContext<AetherDbContext>(options => options.UseNpgsql(connection));
 
+builder.Services.AddSingleton<MineProduction>();
 var app = builder.Build();
 app.MapGet("/api/health", () => Results.Ok(new { status = "ok" }));
 app.MapGet("/api/ready", async (HttpContext context, CancellationToken token) =>
@@ -15,4 +17,10 @@ app.MapGet("/api/ready", async (HttpContext context, CancellationToken token) =>
         ? Results.Ok(new { status = "ready" })
         : Results.StatusCode(503);
 });
+if (!string.IsNullOrWhiteSpace(connection))
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    await scope.ServiceProvider.GetRequiredService<AetherDbContext>().Database.MigrateAsync();
+}
+app.MapIsland(!string.IsNullOrWhiteSpace(connection));
 app.Run();
