@@ -24,4 +24,6 @@ public sealed class IslandBuilding
     public double FootAngle { get; set; }
     public int Level { get; set; }
     public DateTimeOffset ReadyAt { get; set; }
+    public DateTimeOffset? ProductionCursor { get; set; }
+    public long HarvestVersion { get; set; }
 }

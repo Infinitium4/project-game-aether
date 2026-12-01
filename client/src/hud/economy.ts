@@ -86,12 +86,12 @@ export function finishBuild(state: EconomyState, key: string, typeId: string): E
 }
 
 /** Avance la production de dt secondes. */
-export function tick(state: EconomyState, dt: number): EconomyState {
+export function tick(state: EconomyState, dt: number, saved = false): EconomyState {
   let changed = false;
   const producers: Record<string, Producer> = {};
   for (const p of Object.values(state.producers)) {
     const prod = RULES[p.typeId]?.produces;
-    const stored = prod ? Math.min(prod.storage, p.stored + prod.perMinute * dt / 60) : p.stored;
+    const stored = prod && !(saved && p.typeId === "mine-de-cristal") ? Math.min(prod.storage, p.stored + prod.perMinute * dt / 60) : p.stored;
     if (stored !== p.stored) changed = true;
     producers[p.key] = { ...p, stored };
   }

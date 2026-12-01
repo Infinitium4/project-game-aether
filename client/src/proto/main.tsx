@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { BUILDINGS, VILLAGERS } from "./catalog";
+import { BUILDINGS, ISLAND_FILE, islandFileFromUrl, VILLAGERS } from "./catalog";
 import { createBuildScene, type ProtoController } from "./buildScene";
 import { Logger } from "@babylonjs/core/Misc/logger";
 import { GameHud } from "../hud/GameHud";
 import { useAetherHud } from "../hud/useAetherHud";
-import { clearSavedIsland, readIsland, saveBuilding } from "./save";
+import { clearSavedIsland, harvestMine, readIsland, saveBuilding, type IslandEconomy } from "./save";
 import "./proto.css";
 
 /** Erreurs d'affichage (shaders, chargements) recopiées à l'écran pour pouvoir les signaler. */
@@ -34,7 +34,11 @@ function Prototype() {
   const [count, setCount] = useState({ placed: 0, total: 0 });
   const [, refresh] = useState(0);
   const [project, setProject] = useState<ProtoController["project"]>();
-  const { hud, sceneCallbacks, reset } = useAetherHud(BUILDINGS, VILLAGERS.max);
+  const [economy, setEconomy] = useState<IslandEconomy>();
+  const mutation = useRef(false);
+  const revision = useRef(0);
+  const [busy, setBusy] = useState(false);
+  const { hud, sceneCallbacks, reset } = useAetherHud(BUILDINGS, VILLAGERS.max, economy);
   /** undefined : sauvegarde pas encore vérifiée ; true : active ; false : mode local. */
   const [saving, setSaving] = useState<boolean>();
   const savingRef = useRef(false);
@@ -52,12 +56,24 @@ function Prototype() {
       onReady: () => setReady(true),
       onSelectionChange: setSelected,
       ...sceneCallbacks,
-      onBuildStarted: (key, typeId, pose) => {
-        sceneCallbacks.onBuildStarted?.(key, typeId);
-        if (!savingRef.current) return;
-        saveBuilding(typeId, pose).catch(e => {
-          if (!abort.signal.aborted) setError(`Sauvegarde refusée : ${e?.message ?? e} Recharge la page pour revoir l'île sauvegardée.`);
-        });
+      onBuildRequest: async (typeId, pose) => {
+        if (mutation.current) throw new Error("Une autre action est en cours.");
+        if (!savingRef.current) return undefined;
+        mutation.current = true;
+        revision.current++;
+        setBusy(true);
+        try {
+          const result = await saveBuilding(typeId, pose, abort.signal);
+          if (!abort.signal.aborted) {
+            setEconomy(previous => previous && { ...previous, balance: result.balance });
+            setError("");
+          }
+          return result;
+        } finally {
+          revision.current++;
+          mutation.current = false;
+          if (!abort.signal.aborted) setBusy(false);
+        }
       },
     }, abort.signal)
       .then(async c => {
@@ -65,31 +81,83 @@ function Prototype() {
         controller.current = c;
         setProject(() => c.project);
         // Bâtiments sauvegardés sur le serveur (sans serveur : mode local, sans sauvegarde).
-        const saved = await readIsland(abort.signal);
+        const saved = islandFileFromUrl() === ISLAND_FILE ? await readIsland(abort.signal) : undefined;
         if (abort.signal.aborted) return;
         savingRef.current = saved !== undefined;
         setSaving(saved !== undefined);
-        if (saved?.length) c.restore(saved);
+        setEconomy(saved?.economy);
+        if (saved?.buildings.length) c.restore(saved.buildings);
       })
       .catch(e => { if (!abort.signal.aborted) setError(`Impossible de charger le prototype : ${e?.message ?? e}`); });
     return () => { abort.abort(); controller.current = undefined; };
   }, [sceneCallbacks]);
+
+  useEffect(() => {
+    if (!saving) return;
+    const abort = new AbortController();
+    const timer = window.setInterval(async () => {
+      if (mutation.current) return;
+      const current = revision.current;
+      try {
+        const saved = await readIsland(abort.signal);
+        if (!abort.signal.aborted && saved && current === revision.current) setEconomy(saved.economy);
+      } catch {
+        // Keep the last confirmed balance while the server is temporarily unavailable.
+      }
+    }, 5000);
+    return () => { abort.abort(); window.clearInterval(timer); };
+  }, [saving]);
+
+  async function collect(key: string) {
+    const mine = economy?.mines.find(item => item.id === key);
+    if (!mine) { hud.onCollect(key); return; }
+    if (mutation.current || mine.stored === 0) return;
+    mutation.current = true;
+    revision.current++;
+    try {
+      const result = await harvestMine(key, mine.version);
+      setEconomy(result.economy);
+      setError("");
+    } catch (error) {
+      setError(error instanceof Error ? error.message : String(error));
+    } finally {
+      revision.current++;
+      mutation.current = false;
+    }
+  }
 
   return (
     <main className="proto">
       <canvas ref={canvasRef} />
       <GameHud
         {...hud}
-        ready={ready}
+        ready={ready && saving !== undefined && !busy}
         selectedId={selected}
         status={error || status}
         errors={renderErrors}
         project={project}
         onSelect={id => controller.current?.select(id)}
-        onClear={count.placed > 0 ? () => {
-          controller.current?.clearIsland();
-          reset();
-          if (savingRef.current) clearSavedIsland().catch(e => setError(`Sauvegarde : ${e?.message ?? e}`));
+        onCollect={key => void collect(key)}
+        onClear={count.placed > 0 && !busy ? async () => {
+          if (mutation.current) return;
+          mutation.current = true;
+          revision.current++;
+          setBusy(true);
+          try {
+            if (savingRef.current) {
+              await clearSavedIsland();
+              setEconomy(previous => previous && { ...previous, mines: [] });
+            }
+            controller.current?.clearIsland();
+            reset();
+            setError("");
+          } catch (error) {
+            setError(error instanceof Error ? error.message : String(error));
+          } finally {
+            revision.current++;
+            mutation.current = false;
+            setBusy(false);
+          }
         } : undefined}
         help={<>
           <p><b>Boutique</b> : choisis un bâtiment, puis clique sur la grille pour le poser.</p>
@@ -98,7 +166,7 @@ function Prototype() {
           <p>Clique les bulles au-dessus de la ferme, de la mine et du port pour récolter.</p>
           {saving !== undefined && <p>{saving
             ? "Sauvegarde active : tes bâtiments restent après un rechargement."
-            : "Mode local, sans sauvegarde (le serveur de sauvegarde n'est pas lancé)."}</p>}
+            : "Mode local, sans sauvegarde pour cette session."}</p>}
         </>}
       />
     </main>

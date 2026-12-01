@@ -7,6 +7,7 @@ var connection = builder.Configuration.GetConnectionString("Aether");
 if (!string.IsNullOrWhiteSpace(connection))
     builder.Services.AddDbContext<AetherDbContext>(options => options.UseNpgsql(connection));
 
+builder.Services.AddSingleton<MineProduction>();
 var app = builder.Build();
 app.MapGet("/api/health", () => Results.Ok(new { status = "ok" }));
 app.MapGet("/api/ready", async (HttpContext context, CancellationToken token) =>
