@@ -1,11 +1,15 @@
-// HUD Aether, style « jeu de base » aux couleurs de Sylvaris (émeraude, turquoise, ivoire, or,
-// violet floral). Composant d'affichage seul : il ne connaît ni Babylon ni la scène. Le jeu lui
-// donne des données et des rappels ; les bulles suivent la caméra via la fonction `project`.
+// HUD Aether : organisation « jeu de construction de royaume » (profil en haut à gauche, royaume au
+// centre, ressources empilées à droite, raccourcis à gauche, Attaquer en bas à gauche, Boutique en
+// bas à droite), habillé aux couleurs de Sylvaris (émeraude, turquoise, ivoire, or, bois, pierre).
+// Composant d'affichage seul : il ne connaît ni Babylon ni la scène. Le jeu lui donne des données et
+// des rappels ; les bulles suivent la caméra via la fonction `project`.
+// Règle : un bouton dont la fonction n'existe pas encore est marqué « Bientôt » (cadenas, grisé) et
+// ne fait qu'afficher un message ; il ne simule jamais une fonction absente.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import "./hud.css";
 import { Icon, type IconName } from "./icons";
 
-export interface HudResource { id: string; label: string; icon: string; amount: number; max: number; }
+export interface HudResource { id: string; label: string; icon: string; amount: number; max: number; canAdd?: boolean; }
 export interface HudCounter { id: string; label: string; icon: string; value: string; }
 export interface HudCost { icon: string; amount: number; missing: boolean; }
 export interface HudShopItem {
@@ -39,16 +43,33 @@ export interface GameHudProps {
   onCollect: (key: string) => void;
   onAddResource?: (id: string) => void;
   onClear?: () => void;
+  /** Lance le raid de test de la Secte X (même effet que la touche T). */
+  onRaid?: () => void;
+  /** Coupe / remet le son (même effet que la touche M). */
+  onToggleSound?: () => void;
+  muted?: boolean;
+  /** Bouton « Caserne » (menu des troupes), affiché quand une caserne existe. */
+  onBarracks?: () => void;
+  /** Petit nombre sur le bouton Caserne (troupes à l'entraînement). */
+  barracksBadge?: number;
+  /** Panneaux supplémentaires du jeu (menu de la caserne), affichés dans le HUD. */
+  children?: ReactNode;
 }
 
 // Espace normale entre les milliers : l'espace fine insécable du français manque à la police du HUD.
 const fmt = (n: number) => Math.floor(n).toLocaleString("fr-FR").replace(/\s/g, " ");
 
+/** Icône dessinée pour certains compteurs (sinon l'image fournie par le jeu). */
+const COUNTER_ICONS: Record<string, IconName> = { batisseurs: "hammer", batiments: "castle" };
+
+type Panel = "shop" | "help" | "settings" | undefined;
+
 export function GameHud(p: GameHudProps) {
-  const [shopOpen, setShopOpen] = useState(false);
+  const [panel, setPanel] = useState<Panel>();
   const [toast, setToast] = useState<string>();
-  const [helpOpen, setHelpOpen] = useState(false);
   const toastTimer = useRef<number>(undefined);
+  const shopOpen = panel === "shop";
+  const toggle = (which: Exclude<Panel, undefined>) => setPanel(v => (v === which ? undefined : which));
 
   function soon(what: string) {
     setToast(`${what} : bientôt disponible.`);
@@ -56,91 +77,123 @@ export function GameHud(p: GameHudProps) {
     toastTimer.current = window.setTimeout(() => setToast(undefined), 2200);
   }
   useEffect(() => () => window.clearTimeout(toastTimer.current), []);
-  useEffect(() => { if (p.selectedId) setShopOpen(false); }, [p.selectedId]);
+  useEffect(() => { if (p.selectedId) setPanel(undefined); }, [p.selectedId]);
   useEffect(() => {
-    if (!shopOpen) return;
-    const close = (e: KeyboardEvent) => { if (e.key === "Escape") setShopOpen(false); };
+    if (!panel) return;
+    const close = (e: KeyboardEvent) => { if (e.key === "Escape") setPanel(undefined); };
     window.addEventListener("keydown", close);
     return () => window.removeEventListener("keydown", close);
-  }, [shopOpen]);
+  }, [panel]);
 
   const affordable = p.shop.filter(s => !s.locked).length;
   const selected = p.shop.find(s => s.id === p.selectedId);
+  const xpPct = Math.min(100, 100 * p.player.xp / Math.max(1, p.player.xpMax));
+  const xpLeft = Math.max(0, p.player.xpMax - p.player.xp);
 
   return (
     <div className="ah-root">
-      {/* Haut gauche : joueur */}
+      {/* ── Haut gauche : profil ─────────────────────────────────────────────────────────── */}
       <section className="ah-player" aria-label="Joueur">
-        <div className="ah-level" title="Niveau"><span>{p.player.level}</span></div>
-        <div className="ah-player-info">
-          <strong className="ah-outline">{p.player.name}</strong>
-          <div className="ah-xp" title={`${p.player.xp} / ${p.player.xpMax} expérience`}>
-            <i style={{ width: `${Math.min(100, 100 * p.player.xp / Math.max(1, p.player.xpMax))}%` }} />
-            <span>{p.player.xp} / {p.player.xpMax}</span>
-          </div>
+        <div className="ah-level" title={`Niveau ${p.player.level}`}>
+          <span className="ah-level-num">{p.player.level}</span>
         </div>
-      </section>
-
-      {/* Haut centre : compteurs (villageois, bâtisseurs…) */}
-      <section className="ah-counters" aria-label="Village">
-        {p.counters.map(c => (
-          <div key={c.id} className="ah-counter" title={c.label}>
-            <img src={c.icon} alt="" />
-            <span className="ah-outline">{c.value}</span>
-          </div>
-        ))}
-      </section>
-
-      {/* Haut droite : ressources */}
-      <section className="ah-resources" aria-label="Ressources">
-        {p.resources.map(r => (
-          <div key={r.id} className={`ah-res ah-res-${r.id}`} title={`${r.label} : ${fmt(r.amount)} / ${fmt(r.max)}`}>
-            {p.onAddResource && (
-              <button className="ah-plus" aria-label={`Ajouter des ${r.label.toLowerCase()} (essai)`} onClick={() => p.onAddResource!(r.id)}>
-                <Icon name="plus" />
-              </button>
-            )}
-            <div className="ah-res-bar">
-              <i style={{ width: `${Math.min(100, 100 * r.amount / Math.max(1, r.max))}%` }} />
-              <span className="ah-outline">{fmt(r.amount)}</span>
-              {r.amount >= r.max && <em>max</em>}
+        <div className="ah-player-plate">
+          <strong className="ah-outline ah-player-name">{p.player.name}</strong>
+          <div className="ah-xp" title={`${p.player.xp} / ${p.player.xpMax} points d'expérience`}>
+            <Icon name="star" className="ah-xp-star" />
+            <div className="ah-xp-track">
+              <i style={{ width: `${xpPct}%` }} />
+              <span>{p.player.xp} / {p.player.xpMax}</span>
             </div>
-            <small className="ah-cap">Max {fmt(r.max)}</small>
-            <img className="ah-res-icon" src={r.icon} alt={r.label} />
+          </div>
+          <small className="ah-xp-next">Niveau {p.player.level + 1} dans {xpLeft} XP</small>
+        </div>
+      </section>
+
+      {/* ── Haut centre : état du royaume ──────────────────────────────────────────────────── */}
+      <section className="ah-kingdom" aria-label="Royaume">
+        {p.counters.map(c => (
+          <div key={c.id} className={`ah-stat ah-stat-${c.id}`} title={c.label}>
+            <span className="ah-stat-icon">
+              {COUNTER_ICONS[c.id] ? <Icon name={COUNTER_ICONS[c.id]} /> : <img src={c.icon} alt="" />}
+            </span>
+            <span className="ah-stat-text">
+              <b className="ah-outline">{c.value}</b>
+              <small>{c.label}</small>
+            </span>
           </div>
         ))}
       </section>
 
-      {/* Côté gauche */}
-      <nav className="ah-left" aria-label="Social">
-        <RoundButton icon="mail" label="Messages" onClick={() => soon("Messages")} />
-        <RoundButton icon="chat" label="Discussion" onClick={() => soon("Discussion du clan")} />
+      {/* ── Haut droite : ressources ─────────────────────────────────────────────────────────── */}
+      <section className="ah-resources" aria-label="Ressources">
+        {p.resources.map(r => {
+          const pct = Math.min(100, 100 * r.amount / Math.max(1, r.max));
+          const full = r.amount >= r.max;
+          return (
+            <div key={r.id} className={`ah-res ah-res-${r.id}${full ? " ah-res-full" : ""}`} title={`${r.label} : ${fmt(r.amount)} / ${fmt(r.max)}`}>
+              {p.onAddResource && r.canAdd !== false ? (
+                <button className="ah-plus" aria-label={`Ajouter des ${r.label.toLowerCase()} (essai)`} title={`Ajouter 250 ${r.label.toLowerCase()} (essai)`}
+                  onClick={() => p.onAddResource!(r.id)}>
+                  <Icon name="plus" />
+                </button>
+              ) : <span className="ah-plus-gap" />}
+              <div className="ah-res-frame">
+                <small className="ah-res-max">{full ? "Plein" : "Max"} : {fmt(r.max)}</small>
+                <div className="ah-res-track">
+                  <i style={{ width: `${pct}%` }} />
+                  <span className="ah-outline">{fmt(r.amount)}</span>
+                </div>
+              </div>
+              <span className="ah-res-medal"><img src={r.icon} alt={r.label} /></span>
+            </div>
+          );
+        })}
+      </section>
+
+      {/* ── Colonne gauche : raccourcis ──────────────────────────────────────────────────────── */}
+      <nav className="ah-left" aria-label="Raccourcis">
+        <RoundButton icon="mail" label="Messages" locked onClick={() => soon("Messagerie")} />
+        <RoundButton icon="alliance" label="Alliance" locked onClick={() => soon("Alliance et discussion")} />
+        <RoundButton icon="calendar" label="Événements" locked onClick={() => soon("Événements")} />
+        <RoundButton icon="map" label="Carte" locked onClick={() => soon("Carte des îles")} />
       </nav>
 
-      {/* Bas gauche : attaque */}
+      {/* ── Bas gauche : combat ──────────────────────────────────────────────────────────────── */}
       <nav className="ah-bottom-left" aria-label="Combat">
-        <button className="ah-attack" onClick={() => soon("Attaque")}>
-          <Icon name="swords" />
-          <span className="ah-outline">Attaque !</span>
+        <button className="ah-big ah-attack" onClick={() => soon("Attaque d'autres îles")} title="Attaquer une autre île (bientôt disponible)">
+          <span className="ah-big-face">
+            <Icon name="swords" className="ah-big-icon" />
+          </span>
+          <span className="ah-big-label ah-outline">Attaquer</span>
+          <em className="ah-ribbon">Bientôt</em>
         </button>
-        <RoundButton small icon="map" label="Carte des îles" onClick={() => soon("Carte des îles")} />
-        <RoundButton small icon="calendar" label="Événements" onClick={() => soon("Événements")} />
+        {p.onRaid && <RoundButton icon="shield" label="Raid test" hint="T" onClick={p.onRaid} />}
+        {p.onBarracks && (
+          <span className="ah-badged">
+            <RoundButton icon="castle" label="Caserne" onClick={p.onBarracks} />
+            {!!p.barracksBadge && <b className="ah-pip">{p.barracksBadge}</b>}
+          </span>
+        )}
       </nav>
 
-      {/* Bas droite : outils + boutique */}
-      <nav className="ah-bottom-right" aria-label="Construction">
+      {/* ── Bas droite : boutique et actions ─────────────────────────────────────────────────── */}
+      <nav className="ah-bottom-right" aria-label="Royaume et réglages">
         <div className="ah-tools">
-          <RoundButton small icon="help" label="Aide" active={helpOpen} onClick={() => setHelpOpen(v => !v)} />
-          {p.onClear && <RoundButton small icon="reset" label="Vider l'île" onClick={p.onClear} />}
+          <RoundButton icon="quest" label="Quêtes" locked onClick={() => soon("Quêtes")} />
+          <RoundButton icon="settings" label="Réglages" active={panel === "settings"} onClick={() => toggle("settings")} />
+          {p.help && <RoundButton icon="help" label="Aide" active={panel === "help"} onClick={() => toggle("help")} />}
         </div>
-        <button className="ah-shop" disabled={!p.ready} aria-expanded={shopOpen} onClick={() => setShopOpen(v => !v)}>
-          <Icon name="shop" />
-          <span className="ah-outline">Boutique</span>
-          {affordable > 0 && <b className="ah-pip">{affordable}</b>}
+        <button className="ah-big ah-shop" disabled={!p.ready} aria-expanded={shopOpen} onClick={() => toggle("shop")}>
+          <span className="ah-big-face">
+            <Icon name="shop" className="ah-big-icon" />
+          </span>
+          <span className="ah-big-label ah-outline">Boutique</span>
+          {affordable > 0 && <b className="ah-pip" title={`${affordable} bâtiment(s) constructible(s)`}>{affordable}</b>}
         </button>
       </nav>
 
-      {/* Messages au centre */}
+      {/* ── Messages au centre ───────────────────────────────────────────────────────────────── */}
       <div className="ah-messages" aria-live="polite">
         {selected && (
           <div className="ah-placing">
@@ -156,18 +209,41 @@ export function GameHud(p: GameHudProps) {
         })()}
       </div>
 
-      {helpOpen && p.help && <aside className="ah-help"><h3>Comment jouer</h3>{p.help}</aside>}
+      {panel === "help" && p.help && (
+        <aside className="ah-popover ah-help"><h3>Comment jouer</h3>{p.help}</aside>
+      )}
+      {panel === "settings" && (
+        <aside className="ah-popover ah-settings" aria-label="Réglages">
+          <h3>Réglages</h3>
+          {p.onToggleSound && (
+            <button className="ah-option" onClick={p.onToggleSound}>
+              <Icon name={p.muted ? "mute" : "sound"} />
+              <span>{p.muted ? "Son coupé" : "Son activé"}<small>Touche M</small></span>
+            </button>
+          )}
+          {p.onRaid && (
+            <button className="ah-option" onClick={p.onRaid}>
+              <Icon name="shield" />
+              <span>Lancer un raid test<small>Touche T · il faut un canon</small></span>
+            </button>
+          )}
+          <button className="ah-option ah-option-danger" disabled={!p.onClear} onClick={() => { p.onClear?.(); setPanel(undefined); }}>
+            <Icon name="reset" />
+            <span>Vider l'île<small>{p.onClear ? "Retire tous les bâtiments" : "Aucun bâtiment posé"}</small></span>
+          </button>
+        </aside>
+      )}
       {p.errors && p.errors.length > 0 && (
         <aside className="ah-errors" role="alert">{p.errors.map(e => <p key={e}>{e}</p>)}</aside>
       )}
 
-      {/* Panneau boutique */}
-      {shopOpen && <div className="ah-backdrop" onClick={() => setShopOpen(false)} />}
+      {/* ── Panneau boutique ─────────────────────────────────────────────────────────────────── */}
+      {shopOpen && <div className="ah-backdrop" onClick={() => setPanel(undefined)} />}
       {shopOpen && (
         <section className="ah-shop-panel" aria-label="Bâtiments à construire">
           <header>
-            <h2 className="ah-outline">Bâtiments</h2>
-            <button className="ah-close" aria-label="Fermer" onClick={() => setShopOpen(false)}><Icon name="close" /></button>
+            <h2 className="ah-outline">Boutique · Bâtiments</h2>
+            <button className="ah-close" aria-label="Fermer" onClick={() => setPanel(undefined)}><Icon name="close" /></button>
           </header>
           <div className="ah-cards">
             {p.shop.map(s => (
@@ -189,15 +265,19 @@ export function GameHud(p: GameHudProps) {
       )}
 
       <Bubbles bubbles={p.bubbles} project={p.project} onCollect={p.onCollect} />
+      {p.children}
     </div>
   );
 }
 
-function RoundButton(props: { icon: IconName; label: string; onClick: () => void; small?: boolean; active?: boolean }) {
+function RoundButton(props: { icon: IconName; label: string; onClick: () => void; active?: boolean; locked?: boolean; hint?: string }) {
+  const title = props.locked ? `${props.label} (bientôt disponible)` : props.hint ? `${props.label} (touche ${props.hint})` : props.label;
   return (
-    <button className={`ah-round${props.small ? " ah-small" : ""}`} aria-label={props.label} title={props.label}
+    <button className={`ah-round${props.locked ? " ah-locked" : ""}`} aria-label={title} title={title}
       aria-pressed={props.active} onClick={props.onClick}>
-      <Icon name={props.icon} />
+      <span className="ah-round-face"><Icon name={props.icon} /></span>
+      {props.locked && <span className="ah-round-lock"><Icon name="lock" /></span>}
+      <span className="ah-round-label ah-outline">{props.label}</span>
     </button>
   );
 }
