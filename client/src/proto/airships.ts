@@ -123,6 +123,14 @@ export class AirshipFleet {
     return (this.berths.get(portId) ?? []).filter(b => b.ship?.state === "docked").map(b => ({ dock: b.dock, pos: b.pos, out: b.out }));
   }
 
+  /** Premier port construit : milieu de ses quais et direction vers l'extérieur (dirigeable marchand). */
+  firstPort(): { pos: Vector3; out: Vector3 } | undefined {
+    const list = this.berths.values().next().value as Berth[] | undefined;
+    if (!list || list.length === 0) return undefined;
+    const pos = list.reduce((a, b) => a.add(b.pos), Vector3.Zero()).scale(1 / list.length);
+    return { pos, out: list[0].out.clone() };
+  }
+
   /** Tous les quais de ce port. */
   docksOf(portId: string): { dock: string; pos: Vector3; out: Vector3 }[] {
     return (this.berths.get(portId) ?? []).map(b => ({ dock: b.dock, pos: b.pos, out: b.out }));

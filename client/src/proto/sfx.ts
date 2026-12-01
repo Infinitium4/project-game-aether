@@ -26,6 +26,7 @@ export class DefenseSfx {
   }
 
   dispose() {
+    window.clearTimeout(this.ambienceTimer);
     this.target.removeEventListener("pointerdown", this.unlock);
     this.target.removeEventListener("keydown", this.unlock);
     void this.ctx?.close();
@@ -283,6 +284,81 @@ export class DefenseSfx {
     }
   }
 
+  /** Rugissement de dragon (sons synthétisés) : grondement en dents de scie qui monte puis retombe,
+   *  souffle rauque par-dessus. `pitch` < 1 pour un gros dragon, > 1 pour un dragonneau. */
+  roar(at?: Pos, pitch = 1) {
+    const v = this.voice(at, 0.5, 0.9);
+    if (!v) return;
+    const { ctx, out, t } = v;
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.Q.value = 3;
+    lp.frequency.setValueAtTime(300 * pitch, t);
+    lp.frequency.linearRampToValueAtTime(1300 * pitch, t + 0.35);
+    lp.frequency.exponentialRampToValueAtTime(220 * pitch, t + 1.5);
+    lp.connect(this.env(ctx, t, 1, 0.08, 1.5)).connect(out);
+    for (const det of [-18, 0, 13]) {
+      const o = ctx.createOscillator();
+      o.type = "sawtooth";
+      o.frequency.setValueAtTime(70 * pitch, t);
+      o.frequency.linearRampToValueAtTime(118 * pitch, t + 0.4);
+      o.frequency.exponentialRampToValueAtTime(52 * pitch, t + 1.5);
+      o.detune.value = det;
+      // Râle : modulation rapide de la hauteur.
+      const lfo = ctx.createOscillator();
+      lfo.frequency.value = 27;
+      const depth = ctx.createGain();
+      depth.gain.value = 9 * pitch;
+      lfo.connect(depth).connect(o.frequency);
+      o.connect(lp);
+      o.start(t); o.stop(t + 1.7);
+      lfo.start(t); lfo.stop(t + 1.7);
+    }
+    const breath = this.noise(ctx, t, 1.4);
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.value = 700 * pitch;
+    bp.Q.value = 0.7;
+    breath.connect(bp).connect(this.env(ctx, t, 0.5, 0.1, 1.2)).connect(out);
+  }
+
+  /** Souffle de feu : grand « fouff » de bruit filtré qui s'ouvre puis se ferme. */
+  fireBreath(at?: Pos) {
+    const v = this.voice(at, 0.55, 0.8);
+    if (!v) return;
+    const { ctx, out, t } = v;
+    const n = this.noise(ctx, t, 1.1);
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.setValueAtTime(400, t);
+    lp.frequency.exponentialRampToValueAtTime(3500, t + 0.15);
+    lp.frequency.exponentialRampToValueAtTime(300, t + 1.0);
+    n.connect(lp).connect(this.env(ctx, t, 1.2, 0.05, 1.0)).connect(out);
+  }
+
+  /** Éclosion : petits craquements de coquille puis un pépiement aigu. */
+  hatch(at?: Pos) {
+    const v = this.voice(at, 0.45, 0.6);
+    if (!v) return;
+    const { ctx, out, t } = v;
+    for (let i = 0; i < 5; i++) {
+      const tt = t + i * 0.09 + Math.random() * 0.04;
+      const c = this.noise(ctx, tt, 0.03);
+      const hp = ctx.createBiquadFilter();
+      hp.type = "highpass";
+      hp.frequency.value = 1800 + Math.random() * 1500;
+      c.connect(hp).connect(this.env(ctx, tt, 0.9, 0.001, 0.04)).connect(out);
+    }
+    const o = ctx.createOscillator();
+    o.type = "triangle";
+    const tt = t + 0.55;
+    o.frequency.setValueAtTime(900, tt);
+    o.frequency.linearRampToValueAtTime(1500, tt + 0.12);
+    o.frequency.linearRampToValueAtTime(1100, tt + 0.25);
+    o.connect(this.env(ctx, tt, 0.35, 0.02, 0.25)).connect(out);
+    o.start(tt); o.stop(tt + 0.32);
+  }
+
   /** Cor d'alarme du raid : deux notes graves de cuivre, deux fois. */
   alarm() {
     const v = this.voice(undefined, 0.22, 0.9);
@@ -312,5 +388,335 @@ export class DefenseSfx {
         o.stop(tt + 0.55);
       }
     }
+  }
+
+  // --- Tour d'archers ---------------------------------------------------------------------------
+  /** Tir de baliste : claquement sec de la corde, vibration grave des bras, souffle du carreau. */
+  bow(at?: Pos) {
+    const v = this.voice(at, 0.55, 0.5);
+    if (!v) return;
+    const { ctx, out, t } = v;
+    const snap = this.noise(ctx, t, 0.04);
+    const hp = ctx.createBiquadFilter();
+    hp.type = "bandpass";
+    hp.frequency.value = 3200;
+    hp.Q.value = 1.2;
+    snap.connect(hp).connect(this.env(ctx, t, 0.9, 0.001, 0.04)).connect(out);
+    // Corde qui vibre : dent de scie très courte qui descend, passée au filtre
+    const twang = ctx.createOscillator();
+    twang.type = "sawtooth";
+    twang.frequency.setValueAtTime(190 + Math.random() * 30, t);
+    twang.frequency.exponentialRampToValueAtTime(95, t + 0.25);
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.setValueAtTime(1800, t);
+    lp.frequency.exponentialRampToValueAtTime(300, t + 0.25);
+    twang.connect(lp).connect(this.env(ctx, t, 0.5, 0.002, 0.3)).connect(out);
+    twang.start(t);
+    twang.stop(t + 0.35);
+    // Souffle du carreau qui part
+    const whoosh = this.noise(ctx, t + 0.02, 0.3);
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.Q.value = 1.5;
+    bp.frequency.setValueAtTime(2400, t);
+    bp.frequency.exponentialRampToValueAtTime(700, t + 0.3);
+    whoosh.connect(bp).connect(this.env(ctx, t + 0.02, 0.35, 0.03, 0.25)).connect(out);
+  }
+
+  /** Carreau qui se plante dans la coque : « tchac » de bois + petit tintement de cristal. */
+  arrowHit(at?: Pos) {
+    const v = this.voice(at, 0.5, 0.7);
+    if (!v) return;
+    const { ctx, out, t } = v;
+    const thud = this.noise(ctx, t, 0.08);
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.value = 650 + Math.random() * 300;
+    bp.Q.value = 3;
+    thud.connect(bp).connect(this.env(ctx, t, 1.0, 0.001, 0.09)).connect(out);
+    const ping = ctx.createOscillator();
+    ping.type = "sine";
+    ping.frequency.value = 2600 + Math.random() * 500;
+    ping.connect(this.env(ctx, t, 0.12, 0.002, 0.25)).connect(out);
+    ping.start(t);
+    ping.stop(t + 0.3);
+  }
+
+  /** Cliquetis du treuil qui retend la baliste. */
+  crank(at?: Pos) {
+    const v = this.voice(at, 0.14, 0.3);
+    if (!v) return;
+    const { ctx, out, t } = v;
+    for (let i = 0; i < 6; i++) {
+      const tt = t + i * 0.055;
+      const s = this.noise(ctx, tt, 0.015);
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.Q.value = 12;
+      bp.frequency.value = 3000 - i * 90;
+      s.connect(bp).connect(this.env(ctx, tt, 0.7, 0.001, 0.02)).connect(out);
+    }
+  }
+
+  // --- Mortier ----------------------------------------------------------------------------------
+  /** Départ du mortier : « boum » creux et très grave (tube court), souffle sourd. */
+  mortar(at?: Pos) {
+    const v = this.voice(at, 1.1, 1.4);
+    if (!v) return;
+    const { ctx, out, t } = v;
+    const thump = ctx.createOscillator();
+    thump.type = "sine";
+    thump.frequency.setValueAtTime(75, t);
+    thump.frequency.exponentialRampToValueAtTime(24, t + 0.6);
+    thump.connect(this.env(ctx, t, 2.0, 0.004, 0.9)).connect(out);
+    thump.start(t);
+    thump.stop(t + 1.0);
+    // Résonance du tube (« bonk » métallique)
+    const tube = ctx.createOscillator();
+    tube.type = "triangle";
+    tube.frequency.setValueAtTime(210, t);
+    tube.frequency.exponentialRampToValueAtTime(150, t + 0.4);
+    tube.connect(this.env(ctx, t, 0.35, 0.003, 0.5)).connect(out);
+    tube.start(t);
+    tube.stop(t + 0.6);
+    const blast = this.noise(ctx, t, 1.2);
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.setValueAtTime(1400, t);
+    lp.frequency.exponentialRampToValueAtTime(80, t + 0.9);
+    blast.connect(lp).connect(this.env(ctx, t, 1.3, 0.005, 1.1)).connect(out);
+  }
+
+  /** Obus qui monte puis redescend : sifflement qui grimpe puis plonge (au moment de la chute). */
+  shellWhistle(at: Pos | undefined, duration: number) {
+    const v = this.voice(at, 0.13, 0.6);
+    if (!v) return;
+    const { ctx, out, t } = v;
+    const o = ctx.createOscillator();
+    o.type = "sine";
+    const half = duration * 0.5;
+    o.frequency.setValueAtTime(900, t + half);
+    o.frequency.linearRampToValueAtTime(1500, t + half + duration * 0.15);
+    o.frequency.exponentialRampToValueAtTime(420, t + duration);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.setValueAtTime(0.0001, t + half);
+    g.gain.exponentialRampToValueAtTime(1, t + half + 0.3);
+    g.gain.setValueAtTime(1, t + duration * 0.95);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + duration + 0.05);
+    o.connect(g).connect(out);
+    o.start(t);
+    o.stop(t + duration + 0.1);
+  }
+  // --- Raid : bombardement pirate ---------------------------------------------------------------
+  /** Canon pirate au loin : coup plus sourd et plus rauque que nos canons, avec écho long. */
+  pirateCannon(at?: Pos) {
+    const v = this.voice(at, 0.9, 1.4);
+    if (!v) return;
+    const { ctx, out, t } = v;
+    const blast = this.noise(ctx, t, 1.8);
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.Q.value = 1.2;
+    lp.frequency.setValueAtTime(1600, t);
+    lp.frequency.exponentialRampToValueAtTime(70, t + 1.3);
+    blast.connect(lp).connect(this.env(ctx, t, 1.5, 0.006, 1.6)).connect(out);
+    const thump = ctx.createOscillator();
+    thump.type = "triangle";
+    thump.frequency.setValueAtTime(85, t);
+    thump.frequency.exponentialRampToValueAtTime(26, t + 0.5);
+    thump.connect(this.env(ctx, t, 1.4, 0.004, 0.8)).connect(out);
+    thump.start(t);
+    thump.stop(t + 0.9);
+    const echo = ctx.createDelay(1.0);
+    echo.delayTime.value = 0.55;
+    const fb = ctx.createGain();
+    fb.gain.value = 0.35;
+    const elp = ctx.createBiquadFilter();
+    elp.type = "lowpass";
+    elp.frequency.value = 500;
+    lp.connect(echo);
+    echo.connect(elp).connect(fb).connect(echo);
+    elp.connect(out);
+  }
+
+  /** Craquement de charpente touchée : salve de claquements secs et grincement grave. */
+  woodCrack(at?: Pos) {
+    const v = this.voice(at, 0.55, 0.8);
+    if (!v) return;
+    const { ctx, out, t } = v;
+    for (let i = 0; i < 9; i++) {
+      const tt = t + 0.04 + Math.random() * 0.45;
+      const s = this.noise(ctx, tt, 0.05);
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.Q.value = 4;
+      bp.frequency.value = 500 + Math.random() * 1800;
+      s.connect(bp).connect(this.env(ctx, tt, 0.5 + Math.random() * 0.4, 0.002, 0.07)).connect(out);
+    }
+    const groan = ctx.createOscillator();
+    groan.type = "sawtooth";
+    groan.frequency.setValueAtTime(70 + Math.random() * 30, t + 0.1);
+    groan.frequency.linearRampToValueAtTime(45, t + 0.7);
+    const glp = ctx.createBiquadFilter();
+    glp.type = "lowpass";
+    glp.frequency.value = 300;
+    groan.connect(glp).connect(this.env(ctx, t + 0.1, 0.25, 0.08, 0.6)).connect(out);
+    groan.start(t + 0.1);
+    groan.stop(t + 0.9);
+  }
+
+  /** Effondrement d'un bâtiment : grondement long, chute de gravats, craquements. */
+  collapse(at?: Pos) {
+    const v = this.voice(at, 1.2, 1.2);
+    if (!v) return;
+    const { ctx, out, t } = v;
+    const rumble = this.noise(ctx, t, 2);
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.setValueAtTime(700, t);
+    lp.frequency.exponentialRampToValueAtTime(60, t + 1.9);
+    rumble.connect(lp).connect(this.env(ctx, t, 1.4, 0.05, 2.2)).connect(out);
+    for (let i = 0; i < 22; i++) {
+      const tt = t + 0.1 + Math.random() * 1.6;
+      const s = this.noise(ctx, tt, 0.06);
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.Q.value = 3;
+      bp.frequency.value = 300 + Math.random() * 2200;
+      s.connect(bp).connect(this.env(ctx, tt, 0.3 + Math.random() * 0.4, 0.003, 0.09)).connect(out);
+    }
+  }
+
+  /** Cor de guerre de la garde : une longue note grave qui monte d'un ton. */
+  warHorn() {
+    const v = this.voice(undefined, 0.2, 1.1);
+    if (!v) return;
+    const { ctx, out, t } = v;
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.setValueAtTime(300, t);
+    lp.frequency.linearRampToValueAtTime(1100, t + 0.4);
+    lp.frequency.linearRampToValueAtTime(600, t + 2.2);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(1, t + 0.25);
+    g.gain.setValueAtTime(1, t + 1.9);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 2.4);
+    lp.connect(g).connect(out);
+    for (const det of [-8, 0, 5]) {
+      const o = ctx.createOscillator();
+      o.type = "sawtooth";
+      o.frequency.setValueAtTime(110, t);
+      o.frequency.setValueAtTime(110, t + 1.1);
+      o.frequency.linearRampToValueAtTime(147, t + 1.3);
+      o.detune.value = det;
+      o.connect(lp);
+      o.start(t);
+      o.stop(t + 2.5);
+    }
+  }
+
+  // --- Voies d'AEDROMA (voies.ts) ---------------------------------------------------------------
+
+  /** Note douce (harpe, carillon) : triangle ou sinus avec une attaque rapide et une longue tenue. */
+  private bell(ctx: AudioContext, out: AudioNode, t: number, f: number, len: number, peak: number, type: OscillatorType = "triangle") {
+    const o = ctx.createOscillator();
+    o.type = type;
+    o.frequency.value = f;
+    const g = this.env(ctx, t, peak, 0.008, len);
+    o.connect(g).connect(out);
+    o.start(t);
+    o.stop(t + len + 0.05);
+  }
+
+  /** Coup d'enclume lointain : bruit aigu filtré et deux partiels métalliques. */
+  private anvil(ctx: AudioContext, out: AudioNode, t: number, peak: number) {
+    const s = this.noise(ctx, t, 0.08);
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass"; bp.frequency.value = 3200; bp.Q.value = 6;
+    s.connect(bp).connect(this.env(ctx, t, peak * 0.6, 0.001, 0.08)).connect(out);
+    for (const f of [1170, 1840, 2630]) this.bell(ctx, out, t, f * (0.98 + Math.random() * 0.04), 0.7, peak * 0.25, "sine");
+  }
+
+  /** Serment prêté : cuivres graves et enclumes (Sceau) ou arpège de harpe et chœur doux (Pacte). */
+  oath(voie: "sceau" | "pacte") {
+    const v = this.voice(undefined, 0.22, 1.2);
+    if (!v) return;
+    const { ctx, out, t } = v;
+    if (voie === "sceau") {
+      const lp = ctx.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.setValueAtTime(260, t);
+      lp.frequency.linearRampToValueAtTime(900, t + 1.2);
+      lp.frequency.linearRampToValueAtTime(400, t + 3.6);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.9, t + 0.4);
+      g.gain.setValueAtTime(0.9, t + 3);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 3.8);
+      lp.connect(g).connect(out);
+      // Accord mineur grave (ré, fa, la) en dents de scie désaccordées.
+      for (const f of [73.4, 87.3, 110, 146.8]) for (const det of [-7, 6]) {
+        const o = ctx.createOscillator();
+        o.type = "sawtooth"; o.frequency.value = f; o.detune.value = det;
+        o.connect(lp); o.start(t); o.stop(t + 3.9);
+      }
+      [0.15, 0.9, 1.65, 2.4].forEach((d, i) => this.anvil(ctx, out, t + d, 0.9 - i * 0.12));
+    } else {
+      // Gamme pentatonique de la (harpe), puis un accord tenu (chœur de sinus).
+      const notes = [440, 523.3, 587.3, 659.3, 784, 880, 1046.5, 1174.7];
+      notes.forEach((f, i) => this.bell(ctx, out, t + i * 0.11, f, 1.8, 0.35));
+      for (const f of [220, 277.2, 329.6, 440]) for (const det of [-6, 5]) {
+        const o = ctx.createOscillator();
+        o.type = "sine"; o.frequency.value = f; o.detune.value = det;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, t + 0.6);
+        g.gain.exponentialRampToValueAtTime(0.12, t + 1.6);
+        g.gain.setValueAtTime(0.12, t + 3.2);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 4.6);
+        o.connect(g).connect(out); o.start(t + 0.6); o.stop(t + 4.7);
+      }
+    }
+  }
+
+  private ambienceTimer = 0;
+  /** Ambiance sonore de la Voie, très discrète : forge lointaine (Sceau) ou carillons et oiseaux
+   *  (Pacte), une petite phrase toutes les 6 à 14 s. undefined ou "aucune" : arrêt. */
+  voieAmbience(voie: "aucune" | "sceau" | "pacte" | undefined) {
+    window.clearTimeout(this.ambienceTimer);
+    if (!voie || voie === "aucune") return;
+    const play = () => {
+      const v = this.voice(undefined, 0.07, 1.4);
+      if (v) {
+        const { ctx, out, t } = v;
+        if (voie === "sceau") {
+          const n = 2 + Math.floor(Math.random() * 3);
+          for (let i = 0; i < n; i++) this.anvil(ctx, out, t + i * 0.42, 0.8);
+          // Souffle de forge : bruit grave qui gonfle et retombe.
+          const s = this.noise(ctx, t, 1.8);
+          const lp = ctx.createBiquadFilter();
+          lp.type = "lowpass"; lp.frequency.value = 220;
+          s.connect(lp).connect(this.env(ctx, t, 0.6, 0.5, 1.2)).connect(out);
+        } else {
+          const scale = [880, 987.8, 1108.7, 1318.5, 1480, 1760];
+          const n = 3 + Math.floor(Math.random() * 3);
+          for (let i = 0; i < n; i++) this.bell(ctx, out, t + i * (0.18 + Math.random() * 0.2), scale[Math.floor(Math.random() * scale.length)], 1.6, 0.4, "sine");
+          // Gazouillis : deux glissés aigus très courts.
+          for (let i = 0; i < 2; i++) {
+            const tt = t + 1.2 + i * 0.16;
+            const o = ctx.createOscillator();
+            o.type = "sine";
+            o.frequency.setValueAtTime(3200, tt);
+            o.frequency.exponentialRampToValueAtTime(4600, tt + 0.07);
+            o.connect(this.env(ctx, tt, 0.18, 0.005, 0.08)).connect(out);
+            o.start(tt); o.stop(tt + 0.12);
+          }
+        }
+      }
+      this.ambienceTimer = window.setTimeout(play, 6000 + Math.random() * 8000);
+    };
+    this.ambienceTimer = window.setTimeout(play, 2500);
   }
 }

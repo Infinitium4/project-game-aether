@@ -1,0 +1,4 @@
+Dirigeable des marchands : « Airship » par Shinsin
+https://sketchfab.com/3d-models/airship-7e749c4115af497a85d39265b3a33ae5
+Licence CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/) : citer l'auteur dans les crédits du jeu.
+Modifications : allégé (130 000 -> 47 000 triangles), pivot au sol sous la nacelle, proue vers +Z, couleurs par sommet.

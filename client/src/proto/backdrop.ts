@@ -39,10 +39,14 @@ uniform vec3 zenith;
 uniform vec3 horizon;
 uniform vec3 sunGlow;
 uniform vec3 sunDir;
+uniform vec3 band;
+uniform float bandAmt;
 void main() {
   vec3 d = normalize(vDir);
   float up = clamp(d.y, -1.0, 1.0);
   vec3 sky = mix(horizon, zenith, pow(max(up, 0.0), 0.55));
+  // Rendu féerique : une bande rose-violet entre l'horizon doré et le zénith.
+  sky = mix(sky, band, bandAmt * smoothstep(0.0, 0.12, up) * (1.0 - smoothstep(0.12, 0.5, up)));
   // Sous l'horizon : la même brume que l'horizon des nuages.
   sky = mix(sky, horizon * vec3(0.97, 0.96, 1.0), smoothstep(0.0, -0.08, up));
   float s = max(dot(d, -sunDir), 0.0);
@@ -71,6 +75,8 @@ uniform vec3 sunGlow;
 uniform vec3 sunDir;
 uniform vec2 wind;
 uniform float time;
+uniform vec3 cShadow;
+uniform vec3 cLit;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float noise(vec2 p) {
@@ -94,8 +100,8 @@ void main() {
   float nz = fbm(p + vec2(0.0, e) - drift) - fbm(p - vec2(0.0, e) - drift);
   vec3 normal = normalize(vec3(-nx * 6.0, 1.0, -nz * 6.0));
   float light = clamp(dot(normal, -sunDir) * 0.6 + 0.5, 0.0, 1.0);
-  vec3 shadow = vec3(0.52, 0.57, 0.78);
-  vec3 lit = vec3(1.0, 0.98, 0.95);
+  vec3 shadow = cShadow;
+  vec3 lit = cLit;
   vec3 col = mix(shadow, lit, smoothstep(0.32, 0.72, n) * 0.7 + light * 0.3);
   col += sunGlow * pow(light, 8.0) * 0.12;
   // Au loin, la mer de nuages se fond dans l'horizon.
@@ -120,7 +126,7 @@ export function createBackdrop(scene: Scene, sunDirection: Vector3) {
   sky.scaling.setAll(1000);
   const skyMat = new ShaderMaterial("ciel-mat", scene, "aetherSky", {
     attributes: ["position"],
-    uniforms: ["worldViewProjection", "zenith", "horizon", "sunGlow", "sunDir"],
+    uniforms: ["worldViewProjection", "zenith", "horizon", "sunGlow", "sunDir", "band", "bandAmt"],
   });
   skyMat.backFaceCulling = false;
   skyMat.disableDepthWrite = true;
@@ -138,7 +144,7 @@ export function createBackdrop(scene: Scene, sunDirection: Vector3) {
   sea.isPickable = false;
   const seaMat = new ShaderMaterial("mer-de-nuages-mat", scene, "aetherCloudSea", {
     attributes: ["position"],
-    uniforms: ["world", "viewProjection", "cameraPosition", "horizon", "sunGlow", "sunDir", "wind", "time"],
+    uniforms: ["world", "viewProjection", "cameraPosition", "horizon", "sunGlow", "sunDir", "wind", "time", "cShadow", "cLit"],
   });
   seaMat.setColor3("horizon", BACKDROP.horizon);
   seaMat.setColor3("sunGlow", BACKDROP.sunGlow);
@@ -177,6 +183,37 @@ export function createBackdrop(scene: Scene, sunDirection: Vector3) {
     puffs.push(puff);
   }
 
+  /** Couleurs du décor : « classique » (rendu d'origine) ou « féerique » (fin d'après-midi doré). */
+  const PALETTES = {
+    classique: {
+      zenith: BACKDROP.zenith, horizon: BACKDROP.horizon, sunGlow: BACKDROP.sunGlow,
+      band: BACKDROP.horizon, bandAmt: 0, cShadow: new Color3(0.52, 0.57, 0.78), cLit: new Color3(1.0, 0.98, 0.95),
+      puff: new Color3(0.4, 0.42, 0.52), puffDiffuse: new Color3(1, 1, 1),
+    },
+    feerique: {
+      zenith: new Color3(0.16, 0.36, 0.82), horizon: new Color3(1.0, 0.84, 0.72), sunGlow: new Color3(1.0, 0.74, 0.4),
+      band: new Color3(0.98, 0.66, 0.78), bandAmt: 0.55, cShadow: new Color3(0.46, 0.38, 0.74), cLit: new Color3(1.0, 0.84, 0.76),
+      puff: new Color3(0.62, 0.48, 0.6), puffDiffuse: new Color3(1, 0.9, 0.86),
+    },
+  };
+  function setPalette(name: keyof typeof PALETTES) {
+    const p = PALETTES[name];
+    skyMat.setColor3("zenith", p.zenith);
+    skyMat.setColor3("horizon", p.horizon);
+    skyMat.setColor3("sunGlow", p.sunGlow);
+    skyMat.setColor3("band", p.band);
+    skyMat.setFloat("bandAmt", p.bandAmt);
+    seaMat.setColor3("horizon", p.horizon);
+    seaMat.setColor3("sunGlow", p.sunGlow);
+    seaMat.setColor3("cShadow", p.cShadow);
+    seaMat.setColor3("cLit", p.cLit);
+    puffMat.emissiveColor = p.puff;
+    puffMat.diffuseColor = p.puffDiffuse;
+    scene.clearColor = Color4.FromColor3(p.horizon, 1);
+    scene.fogColor = p.horizon;
+  }
+  setPalette("classique");
+
   let floorY = BACKDROP.seaLevel;
   let time = 0;
   const obs = scene.onBeforeRenderObservable.add(() => {
@@ -198,6 +235,7 @@ export function createBackdrop(scene: Scene, sunDirection: Vector3) {
   });
 
   return {
+    setPalette,
     /** Place la mer de nuages sous l'île (à appeler une fois l'île chargée). */
     setSeaLevel(y: number) {
       const dy = y - sea.position.y;

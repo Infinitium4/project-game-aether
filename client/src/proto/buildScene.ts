@@ -26,17 +26,25 @@ import { PointerEventTypes } from "@babylonjs/core/Events/pointerEvents";
 import { KeyboardEventTypes } from "@babylonjs/core/Events/keyboardEvents";
 import { Ray } from "@babylonjs/core/Culling/ray";
 import { Scene } from "@babylonjs/core/scene";
-import { ASSET_ROOT, BUILD_SECONDS, BUILDINGS, GRID_BORDER, GRID_CELL, islandFileFromUrl, modelUrl, SHIPS_BY_DOCK, VILLAGER_FILE, VILLAGERS, type BuildingType } from "./catalog";
-import { VillagerCrowd, type Circle, type Step } from "./villagers";
+import { ASSET_ROOT, BUILD_SECONDS, DEFENSE, BUILDINGS, CANNON_MAX_LEVEL, cannonLevel, cannonLevelFromUrl, cannonSpec, GRID_BORDER, GRID_CELL, isDefense, islandFileFromUrl, modelUrl, SHIPS_BY_DOCK, VILLAGER_FILE, VILLAGERS, type BuildingType, type CannonLevel } from "./catalog";
+import type { Material } from "@babylonjs/core/Materials/material";
+import { VillagerCrowd, type Circle, type Rect, type Step } from "./villagers";
 import { createBackdrop } from "./backdrop";
+import { createAmbiance } from "./ambiance";
 import { createDistantIslands } from "./distantIslands";
 import { AirshipFleet } from "./airships";
+import { MERCHANTS, MerchantAirship } from "./merchants";
 import { VillageLife } from "./life";
 import { createPlaceholderPort } from "./placeholders";
 import { DefenseSystem } from "./defenses";
+import { SiegeSystem } from "./siege";
 import { createIslandWater, type IslandWater } from "./water";
+import { TemplarSystem } from "./templars";
 import { TroopSystem, type TroopSnapshot } from "./troops";
-import type { TroopId } from "./catalog";
+import { CreatureSystem, type CreatureSnapshot } from "./creatures";
+import { createVoiesScene } from "./voiesScene";
+import { voies, VOIES } from "./voies";
+import type { CreatureId, TroopId } from "./catalog";
 import { cellKey, erode, footprintAt, Placement, snapToGrid, type Footprint, type Grid, type Slot } from "./placement";
 
 /** Pose envisagée sous le curseur. */
@@ -68,6 +76,14 @@ export interface ProtoCallbacks {
   onTroops?: (s: TroopSnapshot) => void;
   /** Clic sur une caserne terminée : ouvrir son menu d'entraînement. */
   onOpenBarracks?: () => void;
+  /** Clic sur un canon : ouvrir son panneau (niveau, bouton Améliorer). */
+  onOpenDefense?: (key: string) => void;
+  /** Élevage : Dragonneries, œufs, bébés et créatures adultes (creatures.ts). */
+  onCreatures?: (s: CreatureSnapshot) => void;
+  /** Clic sur une Dragonnerie terminée : ouvrir son menu d'élevage. */
+  onOpenDragonry?: () => void;
+  /** Paie un coût (réparation des ruines après un raid) ; renvoie la raison du refus ou undefined. */
+  pay?: (cost: Partial<Record<"cristaux" | "bois" | "pierre", number>>) => string | undefined;
 }
 
 /** Pose d'un bâtiment, telle que sauvegardée sur le serveur. */
@@ -101,10 +117,40 @@ export interface ProtoController {
   train: (id: TroopId) => void;
   /** Retire la dernière formation en attente de ce type ; vrai si une a été retirée. */
   cancelTraining: (id: TroopId) => boolean;
+  /** Raison de refuser un œuf (hors coût), ou undefined. */
+  creatureRefusal: (id: CreatureId) => string | undefined;
+  /** Pose un œuf dans la Dragonnerie (le coût est payé par le HUD avant) ; renvoie la raison du refus. */
+  hatchCreature: (id: CreatureId) => string | undefined;
+  /** Canon : niveau, réglages, amélioration en cours (undefined si ce n'est pas un canon posé). */
+  defenseInfo: (key: string) => DefenseInfo | undefined;
+  /** Lance l'amélioration d'un canon au niveau suivant (le coût est payé par le HUD avant) ;
+   *  renvoie la raison du refus, ou undefined. */
+  upgrade: (key: string) => string | undefined;
+  /** Raison de refuser l'amélioration (hors coût et bâtisseurs), ou undefined. */
+  upgradeRefusal: (key: string) => string | undefined;
+  /** Améliorations en cours (elles occupent un bâtisseur). */
+  upgradingCount: () => number;
+  /** Essai : affiche un canon (ou tous, key undefined) directement à ce niveau, sans payer. */
+  previewLevel: (key: string | undefined, level: number) => void;
   /** Position à l'écran (pixels CSS) d'un point du monde ; visible = devant la caméra. */
   project: (x: number, y: number, z: number) => { x: number; y: number; visible: boolean };
   dispose: () => void;
 }
+
+/** État d'un canon pour le panneau d'amélioration. */
+export interface DefenseInfo {
+  key: string;
+  level: CannonLevel;
+  next?: CannonLevel;
+  max: number;
+  /** Amélioration en cours : niveau visé, secondes restantes et totales. */
+  upgrading?: { to: number; left: number; total: number };
+  ruined: boolean;
+}
+
+/** Niveaux des canons sauvegardés dans le navigateur (le serveur ne connaît pas encore les niveaux). */
+const LEVEL_STORE = "aether.niveaux-canons";
+interface LevelRecord { l: number; to?: number; until?: number; total?: number }
 
 const COLORS = {
   free: Color3.FromHexString("#7fe6ff"),
@@ -287,6 +333,19 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
     console.warn("Eau animée indisponible :", e);
   }
 
+  // Rendu féerique (ambiance.ts) : couleurs, bloom, lumière dorée, particules. Touche V = ancien rendu.
+  let ambiance: ReturnType<typeof createAmbiance> | undefined;
+  try {
+    const groundY = slots.reduce((a, s) => a + slotY.get(s.id)!, 0) / slots.length;
+    ambiance = createAmbiance(scene, {
+      camera, sun, sky, shadows, backdrop, islandMeshes: island.meshes,
+      area: { minX: islandBox.min.x * 0.8, maxX: islandBox.max.x * 0.8, minZ: islandBox.min.z * 0.8, maxZ: islandBox.max.z * 0.8, groundY },
+    });
+    disposers.push(() => ambiance?.dispose());
+  } catch (e) {
+    console.warn("Rendu féerique indisponible :", e);
+  }
+
   // Îles lointaines en tâche de fond : le jeu est jouable sans attendre.
   void createDistantIslands(scene, { assetRoot: ASSET_ROOT, islandA: island, homeRadius: islandRadius }).then(d => {
     if (signal.aborted) d.dispose(); else disposers.push(() => d.dispose());
@@ -345,8 +404,48 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
     // Servants des canons (troops.ts) : sans servant, le canon tire plus lentement.
     crewed: key => troops.crewed(key),
     onFire: key => troops.fired(key),
+    // Alerte : gardes et soldats de terre interrompent leur ronde et guettent les navires.
+    onAlert: threat => troops?.alert(threat),
+    // Templiers de la Secte X : ils sautent des navires sur l'île (templars.ts).
+    onLeap: from => templars?.leap(from) ?? false,
+    groundEnemies: () => templars?.count ?? 0,
+    onRaidEnd: () => templars?.recall(),
+    extraDefenders: () => creatures?.adults ?? 0,
+    reloadFactor: () => voies.reloadFactor(),
   });
   disposers.push(() => defenses.dispose());
+
+  // --- Dirigeable des marchands (merchants.ts) : vient se poster près du port aérien -------------
+  const merchant = new MerchantAirship(scene, {
+    center: new Vector3(panArea.x, 0, panArea.z),
+    islandRadius,
+    islandTop: [...slotY.values()].reduce((a, b) => a + b, 0) / Math.max(1, slotY.size),
+    port: () => fleet.firstPort(),
+    raiding: () => defenses.raiding,
+    onStatus: text => cb.onStatus(text),
+  });
+  disposers.push(() => merchant.dispose());
+  void template(MERCHANTS.file).then(c => merchant.useModel(c))
+    .catch(e => console.warn("Dirigeable marchand indisponible :", e));
+  scene.onBeforeRenderObservable.add(() => merchant.update(engine.getDeltaTime() / 1000));
+  // Siège : points de vie des bâtiments, ruines réparables, villageois à l'abri, bilan du raid.
+  const siege = new SiegeSystem(scene, {
+    fx: defenses.fx, sfx: defenses.sfx,
+    crowd: () => crowd,
+    onStatus: text => cb.onStatus(text),
+    pay: cost => cb.pay?.(cost),
+    raidNow: () => defenses.raidNow(),
+    onDestroyed: (key, kind) => {
+      if (isDefense(kind)) { defenses.setDisabled(key, true); troops.removeCannon(key); }
+    },
+    onRepaired: (key, kind) => {
+      const node = placed.get(key);
+      if (isDefense(kind) && node) { defenses.setDisabled(key, false); troops.addCannon(key, node, kind, kind === "canon" ? cannonLevel(levelOf(key)).crewOffset : undefined); }
+    },
+  });
+  defenses.attachSiege(siege);
+  disposers.push(() => siege.dispose());
+  scene.onBeforeRenderObservable.add(() => siege.update(Math.min(0.1, engine.getDeltaTime() / 1000)));
   scene.onBeforeRenderObservable.add(() => defenses.update(engine.getDeltaTime() / 1000));
 
   /** Le port tourne ses quais vers le vide (dir_vide de BUILD_PORT, sinon à l'opposé du centre de l'île), plus R. */
@@ -382,11 +481,125 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
     return node.getChildMeshes(false) as AbstractMesh[];
   }
 
+  const controllerRef: { current?: ProtoController } = {};
   const placed = new Map<string, TransformNode>();
+  // --- Niveaux des canons (1 à 10) ---------------------------------------------------------------
+  /** Pose de chaque bâtiment (pour reconstruire le canon après une amélioration). */
+  const poses = new Map<string, Candidate>();
+  /** Bâtiments connus du serveur de sauvegarde : seuls leurs niveaux sont gardés au rechargement. */
+  const persistent = new Set<string>();
+  let levelRecords: Record<string, LevelRecord> = {};
+  try { levelRecords = JSON.parse(localStorage.getItem(LEVEL_STORE) ?? "{}") ?? {}; } catch { levelRecords = {}; }
+  const saveLevels = () => {
+    const kept = Object.fromEntries(Object.entries(levelRecords).filter(([k]) => persistent.has(k)));
+    try { localStorage.setItem(LEVEL_STORE, JSON.stringify(kept)); } catch { /* stockage indisponible */ }
+  };
+  /** Niveau d'essai (?canon=N, boutons de test) : affiché sans rien payer ni sauvegarder. */
+  const urlLevel = cannonLevelFromUrl();
+  const previews = new Map<string, number>();
+  const levelOf = (key: string) => previews.get(key) ?? urlLevel ?? levelRecords[key]?.l ?? 1;
+  /** Améliorations en cours : niveau visé, fin (ms, horloge du navigateur), durée totale (s). */
+  const upgrades = new Map<string, { to: number; until: number; total: number }>();
+  const ownMaterials = new WeakMap<TransformNode, Material[]>();
+
+  /** Aspect du niveau : un peu plus grand, peinture teintée, cristaux plus lumineux. */
+  function applyLook(node: TransformNode, lvl: CannonLevel) {
+    node.scaling.setAll(lvl.scale);
+    if (lvl.tint.toLowerCase() === "#ffffff" && lvl.glow === 0) return;
+    const tint = Color3.FromHexString(lvl.tint);
+    const clones: Material[] = [];
+    for (const mesh of meshesOf(node)) {
+      const mat = mesh.material;
+      if (!mat) continue;
+      const paint = /painted|Olive_Armor/i.test(mat.name);
+      const shine = /crystal|Optical|joyau/i.test(mat.name);
+      if (!paint && !shine) continue;
+      const clone = mat.clone(`${mat.name}-n${lvl.level}-${node.name}`);
+      if (!clone) continue;
+      const m = clone as unknown as { albedoColor?: Color3; diffuseColor?: Color3; emissiveColor?: Color3; emissiveIntensity?: number };
+      const base = m.albedoColor ?? m.diffuseColor;
+      if (paint && base) base.multiplyToRef(tint.scale(1 + 0.6 * lvl.glow), base);
+      if (shine && m.emissiveColor) {
+        if (m.emissiveColor.r + m.emissiveColor.g + m.emissiveColor.b < 0.05 && base) m.emissiveColor = base.scale(0.35);
+        m.emissiveIntensity = (m.emissiveIntensity ?? 1) * (1 + 1.5 * lvl.glow);
+      }
+      mesh.material = clone;
+      clones.push(clone);
+    }
+    ownMaterials.set(node, clones);
+    node.onDisposeObservable.add(() => clones.forEach(c => c.dispose()));
+  }
+
+  /** Canon terminé : points de vie, tir et servant selon son niveau. */
+  function registerCannon(key: string, node: TransformNode) {
+    const c = poses.get(key);
+    if (!c) return;
+    const lvl = cannonLevel(levelOf(key));
+    siege.register(key, "canon", node, c.fp, lvl.hp);
+    defenses.add(key, node, "canon", cannonSpec(lvl.level));
+    troops.addCannon(key, node, "canon", lvl.crewOffset);
+  }
+
+  /** Remplace le modèle d'un canon par celui de son niveau actuel (fin d'amélioration, essai). */
+  async function swapCannon(key: string, message?: string) {
+    const old = placed.get(key);
+    const c = poses.get(key);
+    if (!old || !c) return;
+    const lvl = cannonLevel(levelOf(key));
+    const done = await spawn(lvl.file, `canon-${key}-n${lvl.level}`);
+    if (placed.get(key) !== old || old.isDisposed()) { done.dispose(); return; }
+    done.position.copyFrom(c.pos);
+    done.rotation.y = c.angle;
+    applyLook(done, lvl);
+    meshesOf(done).forEach(m => { m.isPickable = false; shadows.addShadowCaster(m); });
+    defenses.remove(key);
+    troops.removeCannon(key);
+    siege.unregister(key);
+    placed.set(key, done);
+    old.dispose();
+    setBlockers(key, done);
+    registerCannon(key, done);
+    if (message) cb.onStatus(message);
+  }
+
+  /** Chantier d'amélioration : le canon cesse de tirer, échafaudage pendant `ms`. */
+  async function startUpgrade(key: string, to: number, ms: number, total: number) {
+    const old = placed.get(key);
+    const c = poses.get(key);
+    const type = BUILDINGS.find(b => b.id === "canon")!;
+    if (!old || !c) return;
+    upgrades.set(key, { to, until: Date.now() + ms, total });
+    const site = await spawn(type.siteFile, `chantier-${key}-n${to}`);
+    if (placed.get(key) !== old || old.isDisposed()) { site.dispose(); upgrades.delete(key); return; }
+    site.position.copyFrom(c.pos);
+    site.rotation.y = c.angle;
+    site.scaling.setAll(cannonLevel(levelOf(key)).scale);
+    meshesOf(site).forEach(m => { m.isPickable = false; shadows.addShadowCaster(m); });
+    defenses.remove(key);
+    troops.removeCannon(key);
+    siege.unregister(key);
+    placed.set(key, site);
+    old.dispose();
+    setBlockers(key, site);
+    const timer = window.setTimeout(() => {
+      timers.delete(timer);
+      if (placed.get(key) !== site) return;
+      upgrades.delete(key);
+      levelRecords[key] = { l: to };
+      if (previews.has(key) || urlLevel !== undefined) previews.set(key, to);
+      saveLevels();
+      const lvl = cannonLevel(to);
+      void swapCannon(key, `Amélioration terminée : ${lvl.name} (niveau ${to}).`);
+      defenses.sfx.fanfare();
+    }, Math.max(0, ms));
+    timers.add(timer);
+  }
   /** Type de chaque bâtiment terminé (rondes des gardes, port des aéronautes). */
   const kinds = new Map<string, string>();
   /** Emprise au sol des bâtiments posés, que les villageois contournent. */
   const obstacles = new Map<string, Circle>();
+  /** Emprises rectangulaires (sauf le port, où l'on marche sur les pontons) : personne n'y entre. */
+  const footprints = new Map<string, Rect>();
   /** Maillages qui bloquent les villageois, par bâtiment. */
   const buildingBlockers = new Map<string, AbstractMesh[]>();
   function setBlockers(key: string, node: TransformNode | undefined) {
@@ -394,26 +607,34 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
     else buildingBlockers.delete(key);
     crowd.invalidate();
     troops.invalidate();
+    templars?.crowd.invalidate();
   }
   const timers = new Set<number>();
   disposers.push(() => timers.forEach(t => window.clearTimeout(t)));
 
   async function build(type: BuildingType, c: Candidate, key: string, delayMs = BUILD_SECONDS * 1000) {
     const where = c.slotId ?? "l'île";
+    poses.set(key, c);
     const site = await spawn(type.siteFile, `chantier-${key}`);
     site.position.copyFrom(c.pos);
     site.rotation.y = c.angle;
     meshesOf(site).forEach(m => { m.isPickable = false; shadows.addShadowCaster(m); });
     placed.set(key, site);
     obstacles.set(key, { x: c.fp.x, z: c.fp.z, r: Math.max(c.fp.hw, c.fp.hd) * 0.85 });
+    if (type.id !== "port") footprints.set(key, c.fp);
     setBlockers(key, site);
     const timer = window.setTimeout(async () => {
       timers.delete(timer);
       if (site.isDisposed()) return;
-      const done = await spawn(type.file, `${type.id}-${key}`);
+      // Canon : amélioration finie pendant l'absence du joueur, ou encore en cours (sauvegarde locale).
+      const pending = type.id === "canon" ? levelRecords[key] : undefined;
+      if (pending?.to && (pending.until ?? 0) <= Date.now()) { levelRecords[key] = { l: pending.to }; saveLevels(); }
+      const lvl = type.id === "canon" ? cannonLevel(levelOf(key)) : undefined;
+      const done = await spawn(lvl?.file ?? type.file, `${type.id}-${key}`);
       if (site.isDisposed()) { done.dispose(); return; }
       done.position.copyFrom(site.position);
       done.rotation.y = c.angle;
+      if (lvl) applyLook(done, lvl);
       meshesOf(done).forEach(m => { m.isPickable = false; shadows.addShadowCaster(m); });
       placed.set(key, done);
       site.dispose();
@@ -426,12 +647,26 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
           : `Port aérien sur ${where}, mais son modèle n'a aucun nœud DOCK_xx : pas de bateaux.`);
       }
       kinds.set(key, type.id);
-      if (type.id === "canon") {
-        defenses.add(key, done);
-        troops.addCannon(key, done);
+      // Le port reste hors d'atteinte (ses bateaux et quais ne sont pas des cibles).
+      if (type.id === "canon") registerCannon(key, done);
+      else if (type.id !== "port") siege.register(key, type.id, done, c.fp);
+      if (isDefense(type.id)) {
+        if (type.id !== "canon") {
+          defenses.add(key, done, type.id);
+          troops.addCannon(key, done, type.id);
+        }
+        const again = levelRecords[key];
+        if (type.id === "canon" && again?.to && (again.until ?? 0) > Date.now()) {
+          void startUpgrade(key, again.to, again.until! - Date.now(), again.total ?? cannonLevel(again.to).seconds);
+        }
         cb.onStatus(troops.snapshot().total > 0
-          ? "Canon de défense prêt : un soldat va venir le servir."
-          : "Canon de défense prêt. Sans servant il tire lentement : forme des troupes à la caserne.");
+          ? `${type.label} prêt${type.id === "canon" ? "" : "e"} : un soldat va venir ${type.id === "tour-archers" ? "y monter" : "le servir"}.`
+          : `${type.label} prêt${type.id === "canon" ? "" : "e"}. Sans servant ${type.id === "canon" ? "il" : "elle"} tire lentement : forme des troupes à la caserne.`);
+      }
+      if (type.id === "dragonnerie") {
+        creatures.addNest(key, done);
+        grantDragons();
+        cb.onStatus("Dragonnerie prête : clique dessus (ou sur le bouton Dragonnerie) pour faire éclore un œuf de dragon.");
       }
       if (type.id === "caserne") {
         troops.addBarracks(key, done);
@@ -650,13 +885,18 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
     const button = (info.event as PointerEvent).button;
     if (button === 2) { void select(undefined); return; }
     if (button === 0 && !selected) {
-      // Clic sur une caserne terminée : menu d'entraînement.
+      // Clic sur une caserne terminée : menu d'entraînement ; sur un canon : son panneau (niveau).
       const p = pointOnIsland();
-      const hit = p && [...kinds].find(([k, t]) => {
+      let hit: [string, string] | undefined, best = Infinity;
+      if (p) for (const [k, t] of kinds) {
         const o = obstacles.get(k);
-        return t === "caserne" && o && Math.hypot(p.x - o.x, p.z - o.z) < o.r + 1;
-      });
-      if (hit) cb.onOpenBarracks?.();
+        if (!o || (t !== "caserne" && t !== "canon" && t !== "dragonnerie")) continue;
+        const d = Math.hypot(p.x - o.x, p.z - o.z);
+        if (d < o.r + 1 && d < best) { hit = [k, t]; best = d; }
+      }
+      if (hit?.[1] === "caserne") cb.onOpenBarracks?.();
+      if (hit?.[1] === "dragonnerie") cb.onOpenDragonry?.();
+      if (hit?.[1] === "canon") cb.onOpenDefense?.(hit[0]);
       return;
     }
     if (button !== 0 || !selected || placing) return;
@@ -676,6 +916,7 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
       const localKey = placement.add(type.id, c.fp, c.slotId);
       if (!localKey) { cb.onStatus("Impossible ici : la place vient d\u2019\u00eatre prise."); return; }
       const key = confirmed?.id ?? localKey;
+      if (confirmed) persistent.add(key);
       cb.onStatus(type.label + " en chantier\u2026");
       cb.onPlacedCount(placement.count, 0);
       cb.onBuildStarted?.(key, type.id);
@@ -694,11 +935,9 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
     if (info.type !== KeyboardEventTypes.KEYDOWN) return;
     const key = info.event.key.toLowerCase();
     if (key === "escape") void select(undefined);
+    if (key === "v" && ambiance) cb.onStatus(ambiance.toggle() ? "Rendu féerique (V pour l'ancien rendu)" : "Ancien rendu (V pour le rendu féerique)");
     if (key === "r" && ghost) { rotation = (rotation + Math.PI / 2) % (Math.PI * 2); updateGhost(); }
-    if (key === "t") {
-      if (defenses.cannonCount === 0) cb.onStatus("Pose d'abord un canon de défense pour repousser un raid.");
-      else defenses.raidNow();
-    }
+    if (key === "t") defenses.raidNow();
     if (key === "m") {
       const muted = defenses.toggleMute();
       water?.setMuted(muted);
@@ -726,6 +965,7 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
         const r = canvas.getBoundingClientRect();
         return { x: r.left + v.x * r.width / engine.getRenderWidth(), y: r.top + v.y * r.height / engine.getRenderHeight() };
       },
+      select: (id: string | undefined) => select(id),
       candidate: () => candidate && { ok: candidate.ok, reason: candidate.reason, slotId: candidate.slotId, fp: candidate.fp, pos: candidate.pos.asArray() },
       placedCount: () => placement.count,
       grid,
@@ -738,18 +978,58 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
       scene,
       get crowd() { return crowd; },
       fleet,
+      merchant,
       defenses,
+      siege,
+      /** Console : __aetherProto.canonLevel(7) met tous les canons au niveau 7 (essai). */
+      canonLevel: (level: number, key?: string) => controllerRef.current?.previewLevel(key, level),
+      canonInfo: () => [...kinds].filter(([, t]) => t === "canon").map(([k]) => ({ key: k, level: levelOf(k), upgrading: upgrades.get(k) })),
       get water() { return water; },
       get life() { return life; },
       get troops() { return troops; },
+      get creatures() { return creatures; },
+      get templars() { return templars; },
+      /** Voies d'AEDROMA : __aetherProto.voies.serment() (jauges à 30 + visiteurs), .visiteurs() (sans toucher
+       *  aux jauges), .choisir("sceau"|"pacte"), .evenement("oeuf"),
+       *  .penchant(35, 10), .etat(), .cout() (ms par image), .reset(). */
+      voies: {
+        etat: () => voies.state,
+        serment: () => {
+          voies.setLean(Math.max(voies.state.faveur, VOIES.oathThreshold), Math.max(voies.state.confiance, VOIES.oathThreshold));
+          voies.callVisitors();
+        },
+        visiteurs: () => voies.callVisitors(),
+        choisir: (v: "sceau" | "pacte") => voies.swear(v),
+        evenement: (id?: string) => voies.showEvent(id),
+        penchant: (f: number, c: number) => voies.setLean(f, c),
+        cout: () => voiesScene?.cost(),
+        reset: () => voies.reset(),
+      },
       playingClips: () => scene.animationGroups.filter(g => g.isPlaying).map(g => g.name.replace(/^.*-/, "")),
     };
   }
+
+  // eslint-disable-next-line prefer-const
+  let voiesScene: ReturnType<typeof createVoiesScene> | undefined;
 
   // --- Villageois -----------------------------------------------------------------------------
   const staticBlockers = island.meshes.filter(m => /foliage|crystals/.test(m.name));
   // eslint-disable-next-line prefer-const
   let troops: TroopSystem;
+  // eslint-disable-next-line prefer-const
+  let creatures: CreatureSystem;
+  /** Essai : ?dragons=1,1 (rouge, vert) donne des dragons adultes dès qu'une Dragonnerie est prête. */
+  let dragonsGranted = false;
+  const grantDragons = () => {
+    const asked = new URLSearchParams(window.location.search).get("dragons");
+    if (!asked || dragonsGranted) return;
+    dragonsGranted = true;
+    const [r = 0, v = 0] = asked.split(",").map(n => Math.min(4, Math.max(0, Number(n) || 0)));
+    creatures.grant("dragon-rouge", r);
+    creatures.grant("dragon-vert", v);
+  };
+  // eslint-disable-next-line prefer-const
+  let templars: TemplarSystem | undefined;
   const crowd: VillagerCrowd = new VillagerCrowd(scene, {
     ground: groundForVillagers(island.meshes),
     water: island.meshes.filter(m => /river|spring/.test(m.name)),
@@ -757,7 +1037,9 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
     roamRadius: spread + 20,
     pointsOfInterest: () => slots.map(s => new Vector3(s.x, slotY.get(s.id)!, s.z)).concat(center),
     obstacles: () => [...obstacles.values()],
-    blockers: () => staticBlockers.concat(...buildingBlockers.values()),
+    blockers: () => [...buildingBlockers.values()].flat(),
+    staticBlockers,
+    footprints: () => [...footprints.values()],
     shadows,
     nextPlan: (v): Step[] | undefined => life.nextPlan(v, crowd.all),
     makeCarry: what => life.makeCarry(what),
@@ -767,6 +1049,7 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
     fleet, shadows,
     groundHeight: (x, z): number | null => crowd.groundHeight(x, z),
     makeDriver: name => crowd.puppet(name),
+    crowd,
   });
   disposers.push(() => life.dispose());
   try {
@@ -784,8 +1067,11 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
   troops = new TroopSystem(scene, {
     ground: groundForVillagers(island.meshes),
     water: island.meshes.filter(m => /river|spring/.test(m.name)),
-    blockers: () => staticBlockers.concat(...buildingBlockers.values()),
+    blockers: () => [...buildingBlockers.values()].flat(),
+    staticBlockers,
+    footprints: () => [...footprints.values()],
     obstacles: () => [...obstacles.values()],
+    civilians: crowd,
     pointsOfInterest: () => slots.map(s => new Vector3(s.x, slotY.get(s.id)!, s.z)).concat(center),
     center, roamRadius: spread + 20, shadows,
     villagePoints: () => nodeOfKind("maison", "ferme", "hotel-de-ville", "mine-de-cristal", "caserne"),
@@ -804,11 +1090,62 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
   }).catch(e => console.warn("Troupes indisponibles :", e));
   cb.onTroops?.(troops.snapshot());
 
+  // --- Templiers de la Secte X (abordage pendant les raids) -------------------------------------
+  templars = new TemplarSystem(scene, {
+    crowd: {
+      ground: groundForVillagers(island.meshes),
+      water: island.meshes.filter(m => /river|spring/.test(m.name)),
+      blockers: () => [...buildingBlockers.values()].flat(),
+      staticBlockers,
+      footprints: () => [...footprints.values()],
+      obstacles: () => [...obstacles.values()],
+      pointsOfInterest: () => slots.map(s => new Vector3(s.x, slotY.get(s.id)!, s.z)).concat(center),
+      center, roamRadius: spread + 20, shadows,
+    },
+    siege, troops, fx: defenses.fx, sfx: defenses.sfx,
+    onStatus: text => cb.onStatus(text),
+  });
+  const templarSystem = templars;
+  disposers.push(() => templarSystem.dispose());
+  troops.setFoes(() => templarSystem.foes());
+  void templarSystem.load().catch(e => console.warn("Templiers indisponibles :", e));
+
+  // --- Créatures de la Dragonnerie (œuf, bébé, adulte qui vole et défend l'île) -------------------
+  creatures = new CreatureSystem(scene, {
+    template, shadows, fx: defenses.fx, sfx: defenses.sfx,
+    raiders: () => defenses.liveRaiders(),
+    onStatus: text => cb.onStatus(text),
+    onChange: snap => cb.onCreatures?.(snap),
+  });
+  disposers.push(() => creatures.dispose());
+  cb.onCreatures?.(creatures.snapshot());
+
+  // --- Voies d'AEDROMA : visiteurs, Serment, transformation et effets de la Voie (voiesScene.ts) ---
+  voiesScene = createVoiesScene(scene, {
+    engine, template, shipFile: DEFENSE.raiderFile,
+    center, islandRadius,
+    islandTop: [...slotY.values()].reduce((a, b) => a + b, 0) / Math.max(1, slotY.size),
+    port: () => fleet.firstPort(),
+    crowd: () => crowd,
+    buildings: () => [...kinds].filter(([k]) => placed.has(k)).map(([k, kind]) => ({ kind, node: placed.get(k)! })),
+    ambiance, fx: defenses.fx, sfx: defenses.sfx,
+    raiding: () => defenses.raiding,
+    raidNow: () => defenses.raidNow(),
+    canRaid: () => defenses.cannonCount > 0 || creatures.adults > 0,
+    heal: dt => siege.heal(dt),
+    pay: cost => cb.pay?.(cost),
+    adultDragons: () => creatures.adults,
+    onStatus: text => cb.onStatus(text),
+  });
+  disposers.push(() => voiesScene?.dispose());
+
   scene.onBeforeRenderObservable.add(() => {
     const dt = engine.getDeltaTime() / 1000;
     crowd.update(dt);
     life.update(dt);
     troops.update(dt);
+    templarSystem.update(dt);
+    creatures.update(dt);
   });
 
   refreshSlotRings();
@@ -816,9 +1153,50 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
   cb.onStatus("Choisis un bâtiment dans le menu.");
   cb.onReady();
 
-  return {
+  const controller: ProtoController = {
     select: id => { void select(id); },
+    defenseInfo(key) {
+      if (kinds.get(key) !== "canon" || !placed.has(key)) return undefined;
+      const now = levelOf(key);
+      const up = upgrades.get(key);
+      return {
+        key, level: cannonLevel(now), next: now < CANNON_MAX_LEVEL ? cannonLevel(now + 1) : undefined, max: CANNON_MAX_LEVEL,
+        upgrading: up && { to: up.to, left: Math.max(0, (up.until - Date.now()) / 1000), total: up.total },
+        ruined: !up && !siege.alive(key),
+      };
+    },
+    upgradeRefusal(key) {
+      if (kinds.get(key) !== "canon" || !placed.has(key)) return "Ce canon n'est pas encore construit.";
+      if (upgrades.has(key)) return "Amélioration déjà en cours.";
+      if (levelOf(key) >= CANNON_MAX_LEVEL) return "Niveau maximum atteint.";
+      if (!siege.alive(key)) return "Canon en ruines : répare-le d'abord.";
+      return undefined;
+    },
+    upgrade(key) {
+      const refused = this.upgradeRefusal(key);
+      if (refused) return refused;
+      const to = levelOf(key) + 1;
+      const lvl = cannonLevel(to);
+      levelRecords[key] = { l: to - 1, to, until: Date.now() + lvl.seconds * 1000, total: lvl.seconds };
+      saveLevels();
+      void startUpgrade(key, to, lvl.seconds * 1000, lvl.seconds);
+      cb.onStatus(`Amélioration du canon vers le niveau ${to} (${lvl.name}) : ${lvl.seconds} s de chantier. Il ne tire pas pendant les travaux.`);
+      return undefined;
+    },
+    upgradingCount: () => upgrades.size,
+    previewLevel(key, level) {
+      const keys = key ? [key] : [...kinds].filter(([, t]) => t === "canon").map(([k]) => k);
+      const lvl = cannonLevel(level);
+      for (const k of keys) {
+        if (!placed.has(k) || upgrades.has(k)) continue;
+        previews.set(k, lvl.level);
+        void swapCannon(k, `Essai : canon au niveau ${lvl.level} (${lvl.name}).`);
+      }
+      if (keys.length === 0) cb.onStatus("Pose d'abord un canon pour essayer ses niveaux.");
+    },
     troopRefusal: id => troops.refusal(id),
+    creatureRefusal: id => creatures.refusal(id),
+    hatchCreature: id => creatures.start(id),
     train: id => troops.train(id),
     cancelTraining: id => troops.cancel(id),
     restore(buildings) {
@@ -829,6 +1207,7 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
         const key = placement.add(type.id, b.footprint, b.slotId);
         if (!key) { console.warn(`Bâtiment sauvegardé qui chevauche un autre : ${b.buildingId}`); continue; }
         const c: Candidate = { pos: new Vector3(b.x, b.y, b.z), angle: b.angle, fp: b.footprint, slotId: b.slotId, ok: true };
+        persistent.add(b.id);
         cb.onRestoreStarted?.(b.id, type.id);
         void build(type, c, b.id, Math.max(0, b.remainingMs));
         restored++;
@@ -847,13 +1226,23 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
     clearIsland() {
       timers.forEach(t => window.clearTimeout(t));
       timers.clear();
+      upgrades.clear();
+      previews.clear();
+      poses.clear();
+      levelRecords = {};
+      persistent.clear();
+      saveLevels();
       fleet.clear();
       defenses.clear();
+      siege.clear();
       troops.clear();
+      templarSystem.clear();
+      creatures.clear();
       kinds.clear();
       placed.forEach(n => n.dispose());
       placed.clear();
       obstacles.clear();
+      footprints.clear();
       buildingBlockers.clear();
       life.clear();
       crowd.all.forEach(v => { crowd.resetPlan(v); v.data = {}; });
@@ -868,5 +1257,6 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
     },
     dispose,
   };
+  controllerRef.current = controller;
+  return controller;
 }
-

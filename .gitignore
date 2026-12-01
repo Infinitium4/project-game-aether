@@ -11,3 +11,6 @@ __pycache__/
 *.zip
 *.bundle
 *.tgz
+_transfert-*
+_restes-fusion-ratee/
+*.part

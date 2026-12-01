@@ -1,0 +1,24 @@
+{
+  "type": "defense",
+  "kingdom": "sylvaris",
+  "status": "candidate",
+  "units": "meter",
+  "pivot": "centre du socle, au sol (fût au repos vers +Z glTF)",
+  "empreinte_cases": 3,
+  "case_m": 3,
+  "blender": "5.3.0",
+  "noeuds_code": {
+    "TOURELLE": "lacet (axe vertical local)",
+    "CANON_PIVOT": "hausse (axe X local)",
+    "MUZZLE, MUZZLE_2…": "bouches à feu : une salve tire un projectile par fût"
+  },
+  "id": "canon-tourelle",
+  "niveaux": "5 à 9",
+  "triangles": 7998,
+  "bytes": 602100,
+  "generator": "tools/art/canon_niveaux/convert_tourelle.py",
+  "credits": "turret-model.zip fourni par nils ; auteur et licence inconnus (voir CREDITS.md)",
+  "clips": {
+    "tir": "RECUL puis RECUL_2 reculent de 0,55 m (décalés de 4 images)"
+  }
+}

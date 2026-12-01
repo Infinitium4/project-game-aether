@@ -14,8 +14,12 @@ import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { Scene } from "@babylonjs/core/scene";
-import { ARMY, ASSET_ROOT, TROOPS, type TroopId } from "./catalog";
-import { VillagerCrowd, type Circle, type Puppet, type Step, type VillagerInfo } from "./villagers";
+import { ARMY, ASSET_ROOT, SOLDIER_FIGHT, TEMPLARS, TROOPS, WEAPONS, type DefenseId, type TroopId } from "./catalog";
+import { VillagerCrowd, type Circle, type Puppet, type Rect, type Step, type VillagerInfo } from "./villagers";
+import { Incidents, type IncidentKind, type Patrol } from "./incidents";
+
+/** Ennemi à terre (templier de la Secte X) : position suivie en direct et points de vie. */
+export interface Foe { id: number; pos: Vector3; hp: number }
 
 export interface TroopQueueItem { id: TroopId; label: string; left: number; total: number; active: boolean }
 
@@ -35,7 +39,11 @@ export interface TroopOptions {
   ground: AbstractMesh[];
   water: AbstractMesh[];
   blockers: () => AbstractMesh[];
+  footprints?: () => Rect[];
+  staticBlockers?: AbstractMesh[];
   obstacles: () => Circle[];
+  /** Les villageois (altercations avec les gardes). */
+  civilians?: VillagerCrowd;
   pointsOfInterest: () => Vector3[];
   /** Centre de l'île et rayon de la zone praticable (rondes de reconnaissance). */
   center: Vector3;
@@ -73,13 +81,20 @@ interface Soldier {
   squad?: Squad;
   post?: CannonPost;
   mounted?: boolean;
+  /** Combat contre les templiers : points de vie, adversaire, temps depuis le dernier coup. */
+  hp: number;
+  foe?: Foe;
+  swing: number;
 }
 
 interface CannonPost {
   key: string;
+  kind: DefenseId;
   root: TransformNode;
   turret?: TransformNode;
   muzzle?: TransformNode;
+  /** Distance du servant derrière l'axe de la tourelle (m), selon le niveau du canon. */
+  crewOffset?: number;
   crew?: Soldier;
   puppet?: Puppet;
   /** Geste en cours du servant (s écoulées). */
@@ -88,6 +103,8 @@ interface CannonPost {
 
 interface Barracks { key: string; exit: Vector3 }
 
+/** Nom du poste dans les messages. */
+const POST_NAME: Record<DefenseId, string> = { "canon": "un canon", "tour-archers": "une tour d'archers", "mortier": "un mortier" };
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const CLIPS = { attendre: "garde", marcher: "marcher_arme" };
 /** Durées des gestes du servant (clips mettre_feu : 24 images, recharger : 66 images à 30 i/s). */
@@ -108,12 +125,18 @@ export class TroopSystem {
   private ready = false;
   private edge?: { at: Vector3; out: Vector3 }[];
   private notifyIn = 0;
+  private incidents?: Incidents;
+  /** Raid en cours : direction des navires (gardes et soldats de terre se mettent en alerte). */
+  private alertAt?: Vector3;
+  /** Templiers à terre (templars.ts). */
+  private foes: () => Foe[] = () => [];
+  private scanIn = 0;
 
   constructor(private readonly scene: Scene, private readonly opt: TroopOptions) {
     for (const t of TROOPS) {
       const crowd: VillagerCrowd = new VillagerCrowd(scene, {
         ground: opt.ground, water: opt.water, center: opt.center, roamRadius: opt.roamRadius,
-        pointsOfInterest: opt.pointsOfInterest, obstacles: opt.obstacles, blockers: opt.blockers, shadows: opt.shadows,
+        pointsOfInterest: opt.pointsOfInterest, obstacles: opt.obstacles, blockers: opt.blockers, footprints: opt.footprints, staticBlockers: opt.staticBlockers, shadows: opt.shadows,
         clipMap: CLIPS, name: `troupe-${t.id}`,
         // Même pas pour toute l'escouade (le clip de marche est animé pour 1,1 m/s).
         speedRange: t.id === "police" ? [1.0, 1.0] : [1.2, 1.2],
@@ -121,6 +144,31 @@ export class TroopSystem {
       });
       this.crowds.set(t.id, crowd);
     }
+    if (opt.civilians) {
+      this.incidents = new Incidents({
+        civilians: opt.civilians,
+        guards: this.crowds.get("police")!,
+        // Le poste de garde : devant la caserne, sinon le centre du village.
+        station: () => [...this.barracks.values()][0]?.exit.clone() ?? opt.center.clone(),
+      });
+    }
+  }
+
+  /** Rondes de gardes disponibles pour une altercation (chef visible, pas en halte). */
+  private patrols(): Patrol[] {
+    return [...this.squads.values()].filter(sq => sq.type === "police" && sq.members[0] && !sq.members[0].post && (!sq.pause || sq.members[0].info.data.scene))
+      .map(sq => ({
+        guard: sq.members[0].info,
+        hold: (look: Vector3 | undefined) => { sq.pause = look ? "garde" : undefined; sq.look = look; },
+      }));
+  }
+
+  /** Essai : lance une altercation tout de suite (« controle », « fuite » ou « querelle »). */
+  incident(kind: IncidentKind = "controle") {
+    // Pour l'essai, même un garde en halte peut intervenir.
+    const all = [...this.squads.values()].filter(sq => sq.type === "police" && sq.members[0] && !sq.members[0].post && !sq.members[0].info.data.scene)
+      .map(sq => ({ guard: sq.members[0].info, hold: (look: Vector3 | undefined) => { sq.pause = look ? "garde" : undefined; sq.look = look; } }));
+    return this.incidents?.start(kind, all) ?? false;
   }
 
   async load() {
@@ -139,12 +187,37 @@ export class TroopSystem {
     this.notify();
   }
 
-  addCannon(key: string, root: TransformNode) {
+  /** Poste de défense (canon, tour d'archers, mortier) : un servant viendra y monter. */
+  addCannon(key: string, root: TransformNode, kind: DefenseId = "canon", crewOffset?: number) {
     this.posts.set(key, {
-      key, root, turret: findNode(root, "TOURELLE"), muzzle: findNode(root, "MUZZLE"),
+      key, kind, root, crewOffset, turret: findNode(root, "TOURELLE"), muzzle: findNode(root, "MUZZLE"),
       anim: { state: "pointer", t: 0 },
     });
     this.reorganize();
+  }
+
+  /** Défense détruite : son servant descend et rejoint une escouade. */
+  removeCannon(key: string) {
+    const p = this.posts.get(key);
+    if (!p) return;
+    this.dismount(p);
+    this.posts.delete(key);
+    this.reorganize();
+  }
+
+  /** Alerte au raid : les escouades à pied interrompent leur ronde, le chef crie, court vers le
+   *  bord menacé, montre les navires puis tout le monde guette. undefined = fin d'alerte. */
+  alert(threat: Vector3 | undefined) {
+    this.alertAt = threat?.clone();
+    for (const sq of this.squads.values()) {
+      if (sq.type === "ciel") continue;
+      sq.pause = undefined;
+      for (const m of sq.members) {
+        if (m.info.data.scene) continue;
+        m.crowd.resetPlan(m.info);
+        if (threat) m.crowd.emote(m.info, m === sq.members[0] ? "!!" : "!", 2);
+      }
+    }
   }
 
   /** Vrai si le canon a un servant à son poste (il tire alors à pleine cadence). */
@@ -208,7 +281,7 @@ export class TroopSystem {
     const b = [...this.barracks.values()][Math.floor(Math.random() * Math.max(1, this.barracks.size))];
     const [info] = crowd.spawn(1, b?.exit, [0.3, 2.2]);
     if (!info) return undefined;
-    const s: Soldier = { info, type: id, crowd };
+    const s: Soldier = { info, type: id, crowd, hp: SOLDIER_FIGHT.hp, swing: 0 };
     this.soldiers.push(s);
     this.byInfo.set(info, s);
     return s;
@@ -216,19 +289,21 @@ export class TroopSystem {
 
   // --- Organisation : servants des canons, puis escouades ----------------------------------------
   private reorganize() {
-    // Postes : un servant par canon, aéronaute d'abord, sinon un soldat de terre.
+    // Postes : un servant par défense, dans l'ordre de préférence de l'arme (WEAPONS[kind].crew) :
+    // aéronaute d'abord pour canons et mortiers, soldat de terre d'abord pour les tours d'archers.
     for (const p of this.posts.values()) {
       if (p.crew && !this.soldiers.includes(p.crew)) this.dismount(p);
       if (p.crew) continue;
       const free = (t: TroopId) => this.soldiers.filter(s => s.type === t && !s.post);
-      const pick = free("ciel")[0] ?? free("terre").slice(-1)[0];
+      const [first, second] = WEAPONS[p.kind].crew;
+      const pick = free(first)[0] ?? (second ? free(second).slice(-1)[0] : undefined);
       if (!pick) continue;
       pick.post = p;
       pick.mounted = false;
       p.crew = pick;
       pick.squad = undefined;
       pick.crowd.resetPlan(pick.info);
-      this.opt.onStatus(`${TROOPS.find(t => t.id === pick.type)!.label} en route vers un canon.`);
+      this.opt.onStatus(`${TROOPS.find(t => t.id === pick.type)!.label} en route vers ${POST_NAME[p.kind]}.`);
     }
     // Escouades : les soldats libres, groupés par type dans l'ordre d'arrivée.
     const next = new Map<string, Squad>();
@@ -339,11 +414,28 @@ export class TroopSystem {
   private plan(v: VillagerInfo): Step[] | undefined {
     const s = this.byInfo.get(v);
     if (!s) return undefined;
+    if (!s.post) {
+      const fight = this.fightPlan(s);
+      if (fight) return fight;
+    }
     if (s.post) return this.crewPlan(s, s.post);
     const sq = s.squad;
     if (!sq) return undefined;
     const slot = sq.members.indexOf(s);
     if (slot > 0) return this.followPlan(sq, s, slot);
+    // Alerte : le chef court quelques mètres vers les navires, les montre, puis guette.
+    if (this.alertAt && sq.type !== "ciel") {
+      const look = this.alertAt;
+      const toward = look.subtract(v.pos); toward.y = 0; toward.normalize();
+      const spot = this.crowds.get(sq.type)!.nearestWalkable(v.pos.add(toward.scale(rand(6, 10))), 0.5) ?? v.pos.clone();
+      return [
+        { k: "call", fn: () => { sq.pause = undefined; } },
+        { k: "go", to: spot, near: 1, fast: 1.6, max: 6 },
+        { k: "call", fn: () => { sq.pause = "guetter"; sq.look = look; } },
+        { k: "play", clip: "pointer", t: 1.6, face: look },
+        { k: "play", clip: "guetter", t: rand(4, 6), face: look },
+      ];
+    }
     // Chef d'escouade : il suit l'itinéraire, attend ses hommes, puis fait halte.
     if (sq.route.length === 0) this.buildRoute(sq);
     const leg = sq.leg;
@@ -368,7 +460,8 @@ export class TroopSystem {
   private followPlan(sq: Squad, s: Soldier, slot: number): Step[] {
     const spot = this.slotPoint(sq, slot);
     const far = Vector3.Distance(s.info.pos, spot);
-    if (far > 1.1) return [{ k: "go", to: spot, near: 0.6, max: far > 8 ? 2.5 : 0.8 }];
+    // Distancé (le chef court après quelqu'un) : il presse le pas.
+    if (far > 1.1) return [{ k: "go", to: spot, near: 0.6, max: far > 8 ? 2.5 : 0.8, fast: far > 3 ? 1.7 : 1 }];
     const lead = sq.members[0].info.pos;
     if (sq.pause === "guetter") return [{ k: "play", clip: "guetter", t: 1, face: sq.look }];
     if (sq.pause === "discuter") return [{ k: "work", style: "discuter", t: 1, face: lead }];
@@ -400,7 +493,7 @@ export class TroopSystem {
     const piv = turret.getAbsolutePosition().clone();
     const muz = p.muzzle ? p.muzzle.getAbsolutePosition().clone() : piv.add(new Vector3(Math.sin(p.root.rotation.y), 0, Math.cos(p.root.rotation.y)));
     const d = muz.subtract(piv); d.y = 0; d.normalize();
-    puppet.root.position.copyFrom(piv.subtract(d.scale(1.55)));
+    puppet.root.position.copyFrom(piv.subtract(d.scale(p.crewOffset ?? WEAPONS[p.kind].crewOffset)));
     puppet.root.rotation.y = Math.atan2(d.x, d.z);
     puppet.root.computeWorldMatrix(true);
     puppet.root.setParent(turret);
@@ -409,7 +502,8 @@ export class TroopSystem {
     p.anim = { state: "pointer", t: 0 };
     s.mounted = true;
     s.crowd.setVisible(s.info, false);
-    this.opt.onStatus("Un servant a pris place au canon : il tire à pleine cadence.");
+    this.opt.onStatus(p.kind === "tour-archers" ? "Un soldat est monté en haut de la tour : la baliste tire à pleine cadence."
+      : `Un servant a pris place ${p.kind === "mortier" ? "au mortier" : "au canon"} : il tire à pleine cadence.`);
     this.notify();
   }
 
@@ -424,10 +518,86 @@ export class TroopSystem {
     s.mounted = false;
   }
 
+  // --- Combat contre les templiers de la Secte X ------------------------------------------------
+  setFoes(fn: () => Foe[]) { this.foes = fn; }
+
+  /** Soldats engagés contre un templier (pour les templiers : qui les frappe). */
+  fighters(): { info: VillagerInfo; foe: Foe }[] {
+    return this.soldiers.filter(s => s.foe && s.foe.hp > 0).map(s => ({ info: s.info, foe: s.foe! }));
+  }
+
+  isAlive(info: VillagerInfo) { return this.byInfo.has(info); }
+
+  private nearestFoe(at: Vector3, range: number) {
+    let best: Foe | undefined, bd = range;
+    for (const f of this.foes()) {
+      const d = Math.hypot(f.pos.x - at.x, f.pos.z - at.z);
+      if (f.hp > 0 && d < bd) { best = f; bd = d; }
+    }
+    return best;
+  }
+
+  /** Un templier en vue : le soldat court l'affronter et frappe jusqu'à ce qu'il tombe. */
+  private fightPlan(s: Soldier): Step[] | undefined {
+    const foe = this.nearestFoe(s.info.pos, SOLDIER_FIGHT.sight);
+    s.foe = foe;
+    if (!foe) return undefined;
+    const gone = () => foe.hp <= 0;
+    return [
+      { k: "go", to: foe.pos, track: true, near: 1.5, fast: 1.5, max: 25, until: gone },
+      { k: "play", clip: "attaquer", t: 3, face: foe.pos, until: () => gone() || Math.hypot(foe.pos.x - s.info.pos.x, foe.pos.z - s.info.pos.z) > SOLDIER_FIGHT.reach + 1 },
+    ];
+  }
+
+  /** Coup d'épée d'un templier : renvoie vrai si le soldat tombe. */
+  wound(info: VillagerInfo, dmg: number) {
+    const s = this.byInfo.get(info);
+    if (!s) return false;
+    s.hp -= dmg;
+    s.crowd.emote(info, "!", 0.6);
+    if (s.hp > 0) return false;
+    const i = this.soldiers.indexOf(s);
+    if (i >= 0) this.soldiers.splice(i, 1);
+    this.byInfo.delete(info);
+    s.foe = undefined;
+    s.crowd.setPlan(info, [
+      { k: "play", clip: "mourir", t: 3.5 },
+      { k: "call", fn: () => s.crowd.removeOne(info) },
+    ]);
+    this.opt.onStatus(`${TROOPS.find(t => t.id === s.type)!.label} tombé au combat contre un templier !`);
+    this.reorganize();
+    return true;
+  }
+
+  private updateFights(dt: number) {
+    this.scanIn -= dt;
+    const scan = this.scanIn <= 0;
+    if (scan) this.scanIn = 0.5;
+    for (const s of this.soldiers) {
+      if (s.post) continue;
+      const foe = s.foe;
+      if (foe && foe.hp > 0) {
+        // Au contact : un coup au rythme du clip « attaquer ».
+        if (Math.hypot(foe.pos.x - s.info.pos.x, foe.pos.z - s.info.pos.z) <= SOLDIER_FIGHT.reach) {
+          s.swing += dt;
+          if (s.swing >= TEMPLARS.swing) { s.swing = 0; foe.hp -= SOLDIER_FIGHT.damage; }
+        } else s.swing = Math.min(s.swing, TEMPLARS.swing * 0.5);
+        continue;
+      }
+      // Adversaire abattu, ou templier en vue : nouveau plan.
+      if (foe || (scan && !s.info.data.scene && this.nearestFoe(s.info.pos, SOLDIER_FIGHT.sight))) {
+        s.foe = undefined;
+        s.crowd.resetPlan(s.info);
+      }
+    }
+  }
+
   // --- Boucle ----------------------------------------------------------------------------------
   update(dt: number) {
     dt = Math.min(dt, 0.1);
     this.crowds.forEach(c => c.update(dt));
+    this.updateFights(dt);
+    this.incidents?.update(dt, this.patrols().filter(p => !p.guard.data.scene));
     // Formation : autant de troupes en parallèle que de casernes.
     let active = 0;
     let trained = false;
@@ -442,7 +612,7 @@ export class TroopSystem {
       if (s) {
         trained = true;
         const t = TROOPS.find(x => x.id === q.id)!;
-        this.opt.onStatus(`${t.label} formé ! Il rejoint ${q.id === "ciel" && [...this.posts.values()].some(p => !p.crew) ? "un canon" : "son escouade"}.`);
+        this.opt.onStatus(`${t.label} formé ! Il rejoint ${q.id === "ciel" && [...this.posts.values()].some(p => !p.crew) ? "une défense" : "son escouade"}.`);
         this.opt.onTrained?.(q.id);
       }
     }

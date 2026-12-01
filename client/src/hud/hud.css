@@ -309,6 +309,8 @@
 .ah-card-port { --accent: #2f86c8; --accent-light: #b8e2ff; }
 .ah-card-hotel-de-ville { --accent: #b5822a; --accent-light: #fff0c2; }
 .ah-card-canon { --accent: #8a5a3a; --accent-light: #f3d2b0; }
+.ah-card-tour-archers { --accent: #1f8f7a; --accent-light: #b6f3ea; }
+.ah-card-mortier { --accent: #6b4f7a; --accent-light: #e3cdf0; }
 .ah-card:hover:not([aria-disabled="true"]) { transform: translateY(-.25em); box-shadow: 0 .55em 0 var(--ah-ink); }
 .ah-card:active:not([aria-disabled="true"]) { transform: translateY(.12em); box-shadow: 0 .12em 0 var(--ah-ink); }
 .ah-card-art {

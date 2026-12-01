@@ -1,0 +1,59 @@
+{
+  "id": "dragon-vert",
+  "type": "creature",
+  "label": "Dragon vert",
+  "units": "meter",
+  "pivot": "au sol sous le corps (clip idle), tête vers -Y Blender = +Z glTF",
+  "taille_repos_m": {
+    "x": 12.45,
+    "y": 6.89,
+    "z": 4.33
+  },
+  "taille_vol_m": {
+    "x": 12.69,
+    "y": 8.94,
+    "z": 12.61
+  },
+  "echelle_appliquee": 0.024,
+  "triangles": 5358,
+  "os": 57,
+  "clips": {
+    "idle": {
+      "images": 96,
+      "fps": 24
+    },
+    "marche": {
+      "images": 48,
+      "fps": 24
+    },
+    "vol": {
+      "images": 32,
+      "fps": 24
+    },
+    "vol_surplace": {
+      "images": 32,
+      "fps": 24
+    },
+    "decollage": {
+      "images": 48,
+      "fps": 24
+    },
+    "atterrissage": {
+      "images": 80,
+      "fps": 24
+    },
+    "attaque": {
+      "images": 48,
+      "fps": 24
+    },
+    "rugir": {
+      "images": 112,
+      "fps": 24
+    }
+  },
+  "texture": "512x512 JPEG",
+  "blender": "5.3.0",
+  "generator": "tools/art/build_dragons.py",
+  "credits": "Modèle et animations fournis par Nils (libres de droits d'après lui) ; voir CREDITS.md.",
+  "bytes": 938376
+}

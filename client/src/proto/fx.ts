@@ -39,6 +39,7 @@ interface Puff {
 }
 
 const POOL = 260;
+const BUDGET = 140;
 const UP = new Vector3(0, 1, 0);
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 function jitter(v: Vector3, s: number) {
@@ -48,6 +49,8 @@ function jitter(v: Vector3, s: number) {
 export class DefenseFx {
   private readonly puffs: Puff[] = [];
   private readonly texture: DynamicTexture;
+  /** Bouffées en cours : au-delà de BUDGET, on en saute une partie (gros raid = moins de surdessin). */
+  private busy = 0;
 
   constructor(private readonly scene: Scene) {
     // Disque blanc au bord très doux (sert de masque alpha à toutes les bouffées).
@@ -84,9 +87,11 @@ export class DefenseFx {
   }
 
   puff(opt: PuffOptions) {
+    if (this.busy > BUDGET && Math.random() < (this.busy - BUDGET) / (POOL - BUDGET)) return;
     const p = this.take();
     if (!p) return;
     p.busy = true;
+    this.busy++;
     p.t = -(opt.delay ?? 0);
     p.vel.copyFrom(opt.vel ?? Vector3.Zero());
     p.spin = rnd(-1.5, 1.5);
@@ -111,7 +116,7 @@ export class DefenseFx {
       if (p.t < 0) continue;
       if (!p.mesh.isEnabled()) p.mesh.setEnabled(true);
       const k = p.t / p.o.life;
-      if (k >= 1) { p.busy = false; p.mesh.setEnabled(false); continue; }
+      if (k >= 1) { p.busy = false; this.busy--; p.mesh.setEnabled(false); continue; }
       if (p.o.drag) p.vel.scaleInPlace(Math.max(0, 1 - p.o.drag * dt));
       p.vel.y += p.o.lift * dt;
       p.mesh.position.addInPlace(p.vel.scale(dt));
@@ -197,6 +202,109 @@ export class DefenseFx {
     if (Math.random() < (heavy ? 0.8 : 0.3)) {
       this.puff({ pos: jitter(pos, 1.2), vel: UP.scale(rnd(1, 3)), size: [1.2, 0.4], life: rnd(0.3, 0.5),
         color: ["#ffd070", "#ff4a10"], additive: true });
+    }
+  }
+
+  /** Traînée lumineuse du carreau de baliste (cristal turquoise). */
+  arrowTrail(pos: Vector3) {
+    this.puff({ pos, size: [0.5, 0.1], life: 0.28, color: ["#bff8ff", "#2fb7c4"], additive: true, alpha: 0.9 });
+    if (Math.random() < 0.35) this.puff({ pos: jitter(pos, 0.05), vel: jitter(Vector3.Zero(), 0.3), size: [0.25, 0.6], life: 0.45, color: ["#e6f6f2", "#f6f4f0"], alpha: 0.25 });
+  }
+
+  /** Départ du carreau : petit éclat turquoise et poussière de bois. */
+  bowRelease(pos: Vector3, dir: Vector3) {
+    const d = dir.normalizeToNew();
+    this.puff({ pos: pos.add(d.scale(0.4)), size: [0.9, 1.6], life: 0.12, color: ["#e8ffff", "#42c9d0"], additive: true });
+    for (let i = 0; i < 5; i++) {
+      this.puff({ pos, vel: jitter(d.scale(rnd(3, 6)), 1.5), drag: 3, lift: 0.3, size: [0.3, 0.9], life: rnd(0.4, 0.7),
+        color: ["#d9cfb8", "#efe9dc"], alpha: 0.35 });
+    }
+  }
+
+  /** Carreau qui touche : éclats de bois et étincelles de cristal. */
+  arrowHit(pos: Vector3) {
+    this.puff({ pos, size: [1.2, 2.4], life: 0.14, color: ["#e8ffff", "#42c9d0"], additive: true });
+    for (let i = 0; i < 8; i++) {
+      this.puff({ pos, vel: jitter(UP.scale(rnd(2, 5)), 6), drag: 0.8, lift: -18, size: [0.22, 0.12], life: rnd(0.4, 0.8),
+        color: i % 2 ? ["#9a7455", "#5a3a2a"] : ["#bff8ff", "#2fb7c4"], additive: i % 2 === 0 });
+    }
+    this.puff({ pos: jitter(pos, 0.3), vel: UP.scale(1.5), drag: 1, size: [0.8, 2.2], life: 1.1, color: ["#bdb6ad", "#ece8e2"], alpha: 0.35 });
+  }
+
+  /** Départ du mortier : flamme vers le haut, énorme anneau de fumée, onde de poussière au sol. */
+  mortarBlast(pos: Vector3, dir: Vector3, base: Vector3) {
+    const d = dir.normalizeToNew();
+    this.puff({ pos: pos.add(d.scale(0.6)), size: [3.2, 5.5], life: 0.14, color: ["#fff6d0", "#ffb040"], additive: true });
+    for (let i = 0; i < 8; i++) {
+      this.puff({ pos: pos.add(d.scale(0.3 + i * 0.4)), vel: d.scale(rnd(14, 26)), drag: 6,
+        size: [rnd(1, 1.6), rnd(2, 3)], life: rnd(0.15, 0.3), color: ["#ffe7a0", "#ff6a1a"], additive: true });
+    }
+    // Colonne de fumée épaisse qui monte
+    for (let i = 0; i < 20; i++) {
+      this.puff({ pos: jitter(pos.add(d.scale(rnd(0.5, 3))), 0.6), vel: jitter(d.scale(rnd(5, 14)), 2.5), drag: 2, lift: rnd(0.8, 1.6),
+        size: [rnd(1.2, 2), rnd(5, 8)], life: rnd(2.6, 4.2), color: ["#d2ccc0", "#f2f0ec"], alpha: rnd(0.55, 0.8), delay: rnd(0, 0.08) });
+    }
+    // Anneau de poussière soufflée tout autour de la fosse
+    for (let i = 0; i < 18; i++) {
+      const a = (i / 18) * Math.PI * 2;
+      const r = new Vector3(Math.cos(a), 0, Math.sin(a));
+      this.puff({ pos: base.add(r.scale(3.2)).add(UP.scale(0.6)), vel: r.scale(rnd(5, 9)).add(UP.scale(rnd(0.5, 1.2))), drag: 2.4,
+        size: [1.2, 3.2], life: rnd(1, 1.6), color: ["#d9c79b", "#efe6cf"], alpha: 0.45, delay: rnd(0, 0.05) });
+    }
+  }
+
+  /** Traînée de l'obus : fumée grasse + braise turquoise. */
+  shellTrail(pos: Vector3) {
+    this.puff({ pos: jitter(pos, 0.15), vel: jitter(Vector3.Zero(), 0.5), size: [0.8, 2.4], life: 1.2, color: ["#cfc8bc", "#f2efe9"], alpha: 0.45, lift: 0.5 });
+    this.puff({ pos, size: [1.1, 0.3], life: 0.18, color: ["#bff8ff", "#2fb7c4"], additive: true });
+  }
+
+  /** Explosion d'obus : boule de feu turquoise et or, onde de choc horizontale de rayon r. */
+  shellBlast(pos: Vector3, r: number) {
+    this.explosion(pos, true);
+    this.puff({ pos, size: [4, r * 1.4], life: 0.35, color: ["#e8ffff", "#42c9d0"], additive: true, alpha: 0.8 });
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2;
+      const dir = new Vector3(Math.cos(a), rnd(-0.1, 0.15), Math.sin(a));
+      this.puff({ pos, vel: dir.scale(r * 2.4), drag: 3.5, size: [1.4, 3.6], life: rnd(0.5, 0.8),
+        color: ["#fff1c0", "#8d8790"], alpha: 0.55, additive: i % 3 === 0 });
+    }
+  }
+
+  // --- Raid : canons des navires pirates ------------------------------------------------------------
+  /** Bordée pirate : flamme rouge orangé, fumée sombre et soufrée de la Secte X. */
+  pirateMuzzle(pos: Vector3, dir: Vector3) {
+    const d = dir.normalizeToNew();
+    this.puff({ pos: pos.add(d.scale(0.6)), size: [2.2, 3.6], life: 0.12, color: ["#fff0c0", "#ff5a2a"], additive: true });
+    for (let i = 0; i < 5; i++) {
+      this.puff({ pos: pos.add(d.scale(0.3 + i * 0.3)), vel: d.scale(rnd(10, 20)), drag: 6,
+        size: [rnd(0.7, 1.2), rnd(1.4, 2.2)], life: rnd(0.14, 0.24), color: ["#ffc070", "#d0302a"], additive: true });
+    }
+    for (let i = 0; i < 9; i++) {
+      this.puff({ pos: jitter(pos.add(d.scale(rnd(0.5, 1.5))), 0.3), vel: jitter(d.scale(rnd(4, 12)), 2), drag: 2.2, lift: rnd(0.6, 1.2),
+        size: [rnd(0.8, 1.4), rnd(3.5, 5.5)], life: rnd(1.8, 3), color: ["#6a5a66", "#b9b0b8"], alpha: rnd(0.5, 0.7), delay: rnd(0, 0.05) });
+    }
+    for (let i = 0; i < 6; i++) {
+      this.puff({ pos, vel: jitter(d.scale(rnd(10, 22)), 5), drag: 1.2, lift: -18,
+        size: [0.2, 0.08], life: rnd(0.3, 0.7), color: ["#ffd090", "#ff3a20"], additive: true });
+    }
+  }
+
+  /** Traînée du boulet pirate : braises rouges et fumée violacée. */
+  pirateTrail(pos: Vector3) {
+    this.puff({ pos: jitter(pos, 0.1), vel: jitter(Vector3.Zero(), 0.4), size: [0.5, 1.4], life: 0.6, color: ["#7a5a78", "#c9bfc8"], alpha: 0.4, lift: 0.4 });
+    this.puff({ pos, size: [0.6, 0.2], life: 0.14, color: ["#ffb070", "#ff3a3a"], additive: true });
+  }
+
+  /** Éclats de bois et de pierre projetés par un boulet qui touche un bâtiment. */
+  debris(pos: Vector3) {
+    for (let i = 0; i < 12; i++) {
+      this.puff({ pos: jitter(pos, 0.5), vel: jitter(UP.scale(rnd(5, 11)), 7), drag: 0.4, lift: -24,
+        size: [rnd(0.25, 0.5), rnd(0.2, 0.35)], life: rnd(0.8, 1.4), color: i % 3 ? ["#6b4a2c", "#3a2a1c"] : ["#a9a196", "#6f6a62"] });
+    }
+    for (let i = 0; i < 5; i++) {
+      this.puff({ pos: jitter(pos, 1), vel: jitter(UP.scale(1.5), 2), drag: 1.5, lift: 0.3,
+        size: [1.2, 3.8], life: rnd(1.2, 2), color: ["#c9b48c", "#e8dfcc"], alpha: 0.45, delay: rnd(0, 0.1) });
     }
   }
 

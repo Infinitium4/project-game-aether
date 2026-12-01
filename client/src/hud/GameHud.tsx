@@ -52,6 +52,10 @@ export interface GameHudProps {
   onBarracks?: () => void;
   /** Petit nombre sur le bouton Caserne (troupes à l'entraînement). */
   barracksBadge?: number;
+  /** Bouton « Dragonnerie » (élevage des créatures), affiché quand une Dragonnerie existe. */
+  onDragonry?: () => void;
+  /** Petit nombre sur le bouton Dragonnerie (œufs et bébés en cours d'élevage). */
+  dragonryBadge?: number;
   /** Panneaux supplémentaires du jeu (menu de la caserne), affichés dans le HUD. */
   children?: ReactNode;
 }
@@ -175,6 +179,12 @@ export function GameHud(p: GameHudProps) {
             {!!p.barracksBadge && <b className="ah-pip">{p.barracksBadge}</b>}
           </span>
         )}
+        {p.onDragonry && (
+          <span className="ah-badged">
+            <RoundButton icon="star" label="Dragonnerie" onClick={p.onDragonry} />
+            {!!p.dragonryBadge && <b className="ah-pip">{p.dragonryBadge}</b>}
+          </span>
+        )}
       </nav>
 
       {/* ── Bas droite : boutique et actions ─────────────────────────────────────────────────── */}
@@ -224,7 +234,7 @@ export function GameHud(p: GameHudProps) {
           {p.onRaid && (
             <button className="ah-option" onClick={p.onRaid}>
               <Icon name="shield" />
-              <span>Lancer un raid test<small>Touche T · il faut un canon</small></span>
+              <span>Lancer un raid test<small>Touche T · il faut une défense</small></span>
             </button>
           )}
           <button className="ah-option ah-option-danger" disabled={!p.onClear} onClick={() => { p.onClear?.(); setPanel(undefined); }}>

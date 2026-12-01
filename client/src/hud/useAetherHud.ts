@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { IslandEconomy } from "../proto/save";
 import * as eco from "./economy";
+import { voies } from "../proto/voies";
 import type { GameHudProps, HudBubble, HudShopItem } from "./GameHud";
 import cristaux from "./icons/cristaux.png";
 import bois from "./icons/bois.png";
@@ -15,10 +16,20 @@ import mine from "./icons/mine-de-cristal.png";
 import hotel from "./icons/hotel-de-ville.png";
 import canon from "./icons/canon.png";
 import caserne from "./icons/caserne.png";
+import tourArchers from "./icons/tour-archers.png";
+import mortier from "./icons/mortier.png";
+import dragonnerie from "./icons/dragonnerie.png";
+import dragonRouge from "./icons/dragon-rouge.png";
+import dragonVert from "./icons/dragon-vert.png";
+import fonderieEther from "./icons/fonderie-ether.png";
+import arbreSanctuaire from "./icons/arbre-sanctuaire.png";
 
 export const HUD_ICONS: Record<string, string> = {
   cristaux, bois, pierre, villageois,
   "maison": maison, "ferme": ferme, "mine-de-cristal": mine, "hotel-de-ville": hotel, "canon": canon, "caserne": caserne,
+  "tour-archers": tourArchers, "mortier": mortier, "dragonnerie": dragonnerie,
+  "dragon-rouge": dragonRouge, "dragon-vert": dragonVert,
+  "fonderie-ether": fonderieEther, "arbre-sanctuaire": arbreSanctuaire,
   // Pas encore d'icône dédiée pour le port : la pierre qu'il fait venir par bateau.
   "port": pierre,
 };
@@ -39,7 +50,8 @@ export function useAetherHud(buildings: HudBuilding[], villagerMax: number, serv
     let last = performance.now();
     const id = window.setInterval(() => {
       const now = performance.now();
-      setState(s => eco.tick(s, (now - last) / 1000, Boolean(serverRef.current)));
+      // Voie du Sceau : les ateliers produisent plus vite (voies.ts) ; la mine du serveur n'est pas concernée.
+      setState(s => eco.tick(s, (now - last) / 1000 * voies.productionFactor(), Boolean(serverRef.current)));
       last = now;
     }, 500);
     return () => window.clearInterval(id);
@@ -115,7 +127,7 @@ export function useAetherHud(buildings: HudBuilding[], villagerMax: number, serv
     const prod = rules?.produces;
     const detail = [b.cells ? `${b.cells}×${b.cells} cases` : "bord de l'île",
       prod && b.id === "mine-de-cristal" ? `+${(server?.perHour ?? Math.round(prod.perMinute * 60))} cristaux/h` :
-      prod ? `+${prod.perMinute} ${eco.RESOURCE_LABELS[prod.resource].toLowerCase()}/min` : b.id === "maison" ? "+3 villageois" : b.id === "canon" ? "défend l'île" : b.id === "caserne" ? "forme des troupes" : ""]
+      prod ? `+${prod.perMinute} ${eco.RESOURCE_LABELS[prod.resource].toLowerCase()}/min` : b.id === "maison" ? "+3 villageois" : b.id === "canon" ? "défend l'île" : b.id === "tour-archers" ? "tir rapide" : b.id === "mortier" ? "dégâts de zone" : b.id === "caserne" ? "forme des troupes" : b.id === "dragonnerie" ? "élève des dragons" : b.id === "fonderie-ether" ? "+20 Éther raffiné/min" : b.id === "arbre-sanctuaire" ? "+15 Sève d'Aube/min" : ""]
       .filter(Boolean).join(" · ");
     return {
       id: b.id, label: b.label, icon: HUD_ICONS[b.id] ?? maison, detail,
@@ -146,5 +158,5 @@ export function useAetherHud(buildings: HudBuilding[], villagerMax: number, serv
     ],
     shop, bubbles, onCollect: collect, onAddResource: addResource,
   };
-  return { hud, sceneCallbacks, reset, pay, refund, lacks, stock: state.stock };
+  return { hud, sceneCallbacks, reset, pay, refund, lacks, stock: state.stock, busyBuilders: busy, builders: eco.BUILDERS };
 }

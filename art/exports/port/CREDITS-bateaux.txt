@@ -1,0 +1,4 @@
+Modèle de navire volant : « Concept art "Shopping kid" » par surkofff
+https://sketchfab.com/3d-models/concept-art-shopping-kid-56f275743a5640f2ab03a76dd739eef4
+Licence CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/) : citer l'auteur dans les crédits du jeu.
+Modifications : allégé (443 000 -> 30 000 triangles), mis à l'échelle (1 unité = 1 m), recoloré (origine, Secte X, Sylvaris), marqueurs ANCHOR_mooring / CREW_n / GUN_L/Rn ajoutés.
