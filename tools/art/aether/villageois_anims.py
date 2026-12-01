@@ -709,6 +709,10 @@ CLIPS = {
     "entrer": (clip_entrer, 36, False, None),
     "sortir": (clip_sortir, 45, False, None),
 }
+# Extension optionnelle (troupes : soldats.py) : ajoute des clips et un équipement avant l'export.
+EXTRA_SCRIPT = argv[argv.index("--extra") + 1] if "--extra" in argv else None
+if EXTRA_SCRIPT:
+    exec(compile(open(EXTRA_SCRIPT, encoding="utf-8").read(), EXTRA_SCRIPT, "exec"))
 if ONLY:
     CLIPS = {k: v for k, v in CLIPS.items() if k in ONLY}
 
@@ -812,6 +816,9 @@ with open(os.path.splitext(DST)[0] + "_clips.json", "w") as fh:
 
 if PREVIEW:
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(PREVIEW, "villageois-anim.blend"))
+
+if "before_export" in globals():
+    before_export()
 
 bpy.ops.object.select_all(action="SELECT")
 bpy.ops.export_scene.gltf(

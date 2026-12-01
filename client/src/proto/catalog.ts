@@ -21,7 +21,72 @@ export const BUILDINGS: BuildingType[] = [
   // Ses points d'amarrage sont les nœuds DOCK_01, DOCK_02… du modèle.
   { id: "port", label: "Port aérien", file: "port/port.glb", siteFile: "port/port-chantier.glb", color: "#6fb6e8", slotRadius: 5, cells: 0 },
   { id: "hotel-de-ville", label: "Hôtel de ville", file: "batiments/hotel-de-ville.glb", siteFile: "batiments/hotel-de-ville-chantier.glb", color: "#e8d9a8", slotRadius: 11, cells: 8 },
+  // Défense : art/exports/defenses/canon.glb (nœuds TOURELLE, CANON_PIVOT, MUZZLE, clip « tir »).
+  { id: "canon", label: "Canon de défense", file: "defenses/canon.glb", siteFile: "defenses/canon-chantier.glb", color: "#e0a24a", slotRadius: 4, cells: 3 },
+  // Caserne : art/exports/batiments/caserne.glb (nœud SORTIE = où sortent les troupes formées).
+  { id: "caserne", label: "Caserne", file: "batiments/caserne.glb", siteFile: "batiments/caserne-chantier.glb", color: "#3fae7a", slotRadius: 8, cells: 5 },
 ];
+
+export type TroopId = "terre" | "ciel" | "police";
+
+export interface TroopType {
+  id: TroopId;
+  label: string;
+  /** Modèle : le villageois avec armure, arme et gestes de troupe (art/exports/personnages/). */
+  file: string;
+  /** Coût de formation, payé au lancement (ressources du HUD). */
+  cost: Partial<Record<"cristaux" | "bois" | "pierre", number>>;
+  /** Durée de formation (s). */
+  seconds: number;
+  /** Rôle affiché dans le menu de la caserne. */
+  role: string;
+}
+
+/** Troupes formées à la caserne (valeurs de départ, à équilibrer). */
+export const TROOPS: TroopType[] = [
+  { id: "terre", label: "Soldat de terre", file: "personnages/soldat-terre.glb", cost: { bois: 60, cristaux: 15 }, seconds: 10,
+    role: "Lance et écu. Patrouille en escouade de 3 et part en reconnaissance au bord de l'île." },
+  { id: "ciel", label: "Soldat de mer et d'air", file: "personnages/soldat-ciel.glb", cost: { pierre: 50, cristaux: 30 }, seconds: 12,
+    role: "Aéronaute. Sert les canons (tir 2,5 fois plus rapide), sinon garde le port." },
+  { id: "police", label: "Garde du village", file: "personnages/soldat-police.glb", cost: { bois: 40, pierre: 20 }, seconds: 7,
+    role: "Matraque et lanterne. Fait la ronde à deux entre les maisons du village." },
+];
+
+export const ARMY = {
+  /** Places de troupes par caserne terminée. */
+  perBarracks: 12,
+  /** Formations en attente au plus (toutes casernes confondues). */
+  queueMax: 6,
+  /** Taille des escouades : soldats de terre, aéronautes en garde, gardes du village. */
+  squad: { terre: 3, ciel: 2, police: 2 } as Record<TroopId, number>,
+  /** Un canon sans servant tire plus lentement (multiplie le temps de rechargement). */
+  uncrewedReload: 2.5,
+};
+
+/** Réglages des canons et du raid de test de la Secte X (?raids=off dans l'adresse pour le couper). */
+export const DEFENSE = {
+  /** Portée de tir (m) et cadence (s entre deux tirs). */
+  range: 150,
+  reload: 2.6,
+  /** Vitesse moyenne du boulet (m/s) et gravité appliquée (m/s²). */
+  ballSpeed: 55,
+  gravity: 20,
+  /** Imprécision du tir (fraction de la vitesse) : certains boulets manquent. */
+  spread: 0.025,
+  /** Vitesse de rotation de la tourelle (rad/s) et limites de hausse (rad). */
+  turnSpeed: 1.6,
+  minPitch: -0.2,
+  maxPitch: 0.85,
+  /** Raid : premier raid après la pose du premier canon, puis délai entre deux raids (s). */
+  firstRaid: 6,
+  raidEvery: 30,
+  raiderFile: "port/bateau-pirate-sombre.glb",
+  /** Touches avant de couler, vitesse (m/s), rayon de touche (m), distance de ronde hors de l'île (m). */
+  raiderHp: 5,
+  raiderSpeed: 9,
+  hitRadius: 9,
+  orbitMargin: 35,
+};
 
 export const VILLAGER_FILE = "personnages/villageois-base-jeu.glb";
 /** Villageois présents au départ, puis ajoutés à chaque maison terminée (jusqu'au maximum). */

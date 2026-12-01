@@ -33,6 +33,10 @@ import { createDistantIslands } from "./distantIslands";
 import { AirshipFleet } from "./airships";
 import { VillageLife } from "./life";
 import { createPlaceholderPort } from "./placeholders";
+import { DefenseSystem } from "./defenses";
+import { createIslandWater, type IslandWater } from "./water";
+import { TroopSystem, type TroopSnapshot } from "./troops";
+import type { TroopId } from "./catalog";
 import { cellKey, erode, footprintAt, Placement, snapToGrid, type Footprint, type Grid, type Slot } from "./placement";
 
 /** Pose envisagée sous le curseur. */
@@ -60,6 +64,10 @@ export interface ProtoCallbacks {
   onBuildRequest?: (typeId: string, pose: BuildingPose) => Promise<{ id: string; remainingMs: number } | undefined>;
   /** HUD : bâtiment terminé, avec le point au-dessus du toit où accrocher une bulle. */
   onBuildFinished?: (key: string, typeId: string, top: { x: number; y: number; z: number }) => void;
+  /** Armée : casernes, troupes, file d'entraînement (troops.ts). */
+  onTroops?: (s: TroopSnapshot) => void;
+  /** Clic sur une caserne terminée : ouvrir son menu d'entraînement. */
+  onOpenBarracks?: () => void;
 }
 
 /** Pose d'un bâtiment, telle que sauvegardée sur le serveur. */
@@ -87,6 +95,12 @@ export interface ProtoController {
   /** Reconstruit des bâtiments sauvegardés ; renvoie le nombre de bâtiments reposés. */
   restore: (buildings: readonly RestoredBuilding[]) => number;
   clearIsland: () => void;
+  /** Raison de refuser la formation d'une troupe (hors coût), ou undefined. */
+  troopRefusal: (id: TroopId) => string | undefined;
+  /** Lance la formation (le coût est payé par le HUD avant). */
+  train: (id: TroopId) => void;
+  /** Retire la dernière formation en attente de ce type ; vrai si une a été retirée. */
+  cancelTraining: (id: TroopId) => boolean;
   /** Position à l'écran (pixels CSS) d'un point du monde ; visible = devant la caméra. */
   project: (x: number, y: number, z: number) => { x: number; y: number; visible: boolean };
   dispose: () => void;
@@ -264,6 +278,15 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
   panArea.r = islandRadius * 0.85;
   backdrop.setSeaLevel(islandBox.min.y - 40);
 
+  // Eau vivante : source, rivière et cascade qui coule et se disperse dans le vide (water.ts).
+  let water: IslandWater | undefined;
+  try {
+    water = createIslandWater(scene, island.meshes, new Vector3(panArea.x, 0, panArea.z));
+    disposers.push(() => water?.dispose());
+  } catch (e) {
+    console.warn("Eau animée indisponible :", e);
+  }
+
   // Îles lointaines en tâche de fond : le jeu est jouable sans attendre.
   void createDistantIslands(scene, { assetRoot: ASSET_ROOT, islandA: island, homeRadius: islandRadius }).then(d => {
     if (signal.aborted) d.dispose(); else disposers.push(() => d.dispose());
@@ -312,6 +335,20 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
     fleet.update(dt, clock);
   });
 
+  // --- Défenses (canons) et raid de test de la Secte X -------------------------------------------
+  const defenses = new DefenseSystem(scene, {
+    camera, shadows, template, onStatus: text => cb.onStatus(text),
+    center: new Vector3(panArea.x, 0, panArea.z),
+    islandRadius,
+    // Hauteur du sol bâti (moyenne des emplacements), pas le sommet des arbres.
+    islandTop: [...slotY.values()].reduce((a, b) => a + b, 0) / Math.max(1, slotY.size),
+    // Servants des canons (troops.ts) : sans servant, le canon tire plus lentement.
+    crewed: key => troops.crewed(key),
+    onFire: key => troops.fired(key),
+  });
+  disposers.push(() => defenses.dispose());
+  scene.onBeforeRenderObservable.add(() => defenses.update(engine.getDeltaTime() / 1000));
+
   /** Le port tourne ses quais vers le vide (dir_vide de BUILD_PORT, sinon à l'opposé du centre de l'île), plus R. */
   function facingFor(type: BuildingType | undefined, x: number, z: number, slotId?: string) {
     if (type?.id !== "port") return rotation;
@@ -335,6 +372,8 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
     inst.animationGroups.forEach(g => g.stop());
     const idle = inst.animationGroups.find(g => /idle$/i.test(g.name));
     idle?.start(true);
+    // Les autres clips (ex. « tir » du canon) restent disponibles pour le code du bâtiment.
+    holder.metadata = { animationGroups: inst.animationGroups };
     holder.onDisposeObservable.add(() => inst.animationGroups.forEach(g => g.dispose()));
     return holder;
   }
@@ -344,6 +383,8 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
   }
 
   const placed = new Map<string, TransformNode>();
+  /** Type de chaque bâtiment terminé (rondes des gardes, port des aéronautes). */
+  const kinds = new Map<string, string>();
   /** Emprise au sol des bâtiments posés, que les villageois contournent. */
   const obstacles = new Map<string, Circle>();
   /** Maillages qui bloquent les villageois, par bâtiment. */
@@ -352,6 +393,7 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
     if (node) buildingBlockers.set(key, meshesOf(node));
     else buildingBlockers.delete(key);
     crowd.invalidate();
+    troops.invalidate();
   }
   const timers = new Set<number>();
   disposers.push(() => timers.forEach(t => window.clearTimeout(t)));
@@ -382,6 +424,18 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
         cb.onStatus(docks > 0
           ? `Port aérien ouvert sur ${where} : ${docks} quai(s), les bateaux volants arrivent.`
           : `Port aérien sur ${where}, mais son modèle n'a aucun nœud DOCK_xx : pas de bateaux.`);
+      }
+      kinds.set(key, type.id);
+      if (type.id === "canon") {
+        defenses.add(key, done);
+        troops.addCannon(key, done);
+        cb.onStatus(troops.snapshot().total > 0
+          ? "Canon de défense prêt : un soldat va venir le servir."
+          : "Canon de défense prêt. Sans servant il tire lentement : forme des troupes à la caserne.");
+      }
+      if (type.id === "caserne") {
+        troops.addBarracks(key, done);
+        cb.onStatus("Caserne prête : clique dessus (ou sur le bouton Caserne) pour former des troupes.");
       }
       life.add({ key, type: type.id, node: done, fp: c.fp, angle: c.angle, y: c.pos.y });
       const top = done.getHierarchyBoundingVectors(true);
@@ -595,6 +649,16 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
     if (info.type !== PointerEventTypes.POINTERTAP) return;
     const button = (info.event as PointerEvent).button;
     if (button === 2) { void select(undefined); return; }
+    if (button === 0 && !selected) {
+      // Clic sur une caserne terminée : menu d'entraînement.
+      const p = pointOnIsland();
+      const hit = p && [...kinds].find(([k, t]) => {
+        const o = obstacles.get(k);
+        return t === "caserne" && o && Math.hypot(p.x - o.x, p.z - o.z) < o.r + 1;
+      });
+      if (hit) cb.onOpenBarracks?.();
+      return;
+    }
     if (button !== 0 || !selected || placing) return;
     updateGhost();
     const c = candidate;
@@ -631,6 +695,15 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
     const key = info.event.key.toLowerCase();
     if (key === "escape") void select(undefined);
     if (key === "r" && ghost) { rotation = (rotation + Math.PI / 2) % (Math.PI * 2); updateGhost(); }
+    if (key === "t") {
+      if (defenses.cannonCount === 0) cb.onStatus("Pose d'abord un canon de défense pour repousser un raid.");
+      else defenses.raidNow();
+    }
+    if (key === "m") {
+      const muted = defenses.toggleMute();
+      water?.setMuted(muted);
+      cb.onStatus(muted ? "Son coupé (M pour le remettre)." : "Son activé.");
+    }
   });
   disposers.push(() => scene.onKeyboardObservable.remove(keyObs));
   const noMenu = (e: Event) => e.preventDefault();
@@ -665,13 +738,18 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
       scene,
       get crowd() { return crowd; },
       fleet,
+      defenses,
+      get water() { return water; },
       get life() { return life; },
+      get troops() { return troops; },
       playingClips: () => scene.animationGroups.filter(g => g.isPlaying).map(g => g.name.replace(/^.*-/, "")),
     };
   }
 
   // --- Villageois -----------------------------------------------------------------------------
   const staticBlockers = island.meshes.filter(m => /foliage|crystals/.test(m.name));
+  // eslint-disable-next-line prefer-const
+  let troops: TroopSystem;
   const crowd: VillagerCrowd = new VillagerCrowd(scene, {
     ground: groundForVillagers(island.meshes),
     water: island.meshes.filter(m => /river|spring/.test(m.name)),
@@ -700,10 +778,37 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
     console.warn("Villageois indisponibles :", e);
   }
   cb.onVillagers(crowd.count);
+
+  // --- Troupes (caserne, patrouilles, servants des canons) ----------------------------------------
+  const nodeOfKind = (...types: string[]) => [...kinds].filter(([k, t]) => types.includes(t) && placed.has(k)).map(([k]) => placed.get(k)!.position.clone());
+  troops = new TroopSystem(scene, {
+    ground: groundForVillagers(island.meshes),
+    water: island.meshes.filter(m => /river|spring/.test(m.name)),
+    blockers: () => staticBlockers.concat(...buildingBlockers.values()),
+    obstacles: () => [...obstacles.values()],
+    pointsOfInterest: () => slots.map(s => new Vector3(s.x, slotY.get(s.id)!, s.z)).concat(center),
+    center, roamRadius: spread + 20, shadows,
+    villagePoints: () => nodeOfKind("maison", "ferme", "hotel-de-ville", "mine-de-cristal", "caserne"),
+    portPoint: () => nodeOfKind("port")[0],
+    onStatus: text => cb.onStatus(text),
+    onChange: snap => cb.onTroops?.(snap),
+    onTrained: () => defenses.sfx.fanfare(),
+  });
+  disposers.push(() => troops.dispose());
+  void troops.load().then(() => {
+    // Essai : ?troupes=3,2,2 (terre, mer/air, garde) donne des troupes déjà formées.
+    const asked = new URLSearchParams(window.location.search).get("troupes");
+    if (!asked || signal.aborted) return;
+    const [t = 0, c = 0, p = 0] = asked.split(",").map(n => Math.min(20, Math.max(0, Number(n) || 0)));
+    troops.grant("terre", t); troops.grant("ciel", c); troops.grant("police", p);
+  }).catch(e => console.warn("Troupes indisponibles :", e));
+  cb.onTroops?.(troops.snapshot());
+
   scene.onBeforeRenderObservable.add(() => {
     const dt = engine.getDeltaTime() / 1000;
     crowd.update(dt);
     life.update(dt);
+    troops.update(dt);
   });
 
   refreshSlotRings();
@@ -713,6 +818,9 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
 
   return {
     select: id => { void select(id); },
+    troopRefusal: id => troops.refusal(id),
+    train: id => troops.train(id),
+    cancelTraining: id => troops.cancel(id),
     restore(buildings) {
       let restored = 0;
       for (const b of buildings) {
@@ -740,6 +848,9 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
       timers.forEach(t => window.clearTimeout(t));
       timers.clear();
       fleet.clear();
+      defenses.clear();
+      troops.clear();
+      kinds.clear();
       placed.forEach(n => n.dispose());
       placed.clear();
       obstacles.clear();
