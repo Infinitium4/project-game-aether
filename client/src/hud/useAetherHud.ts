@@ -13,10 +13,11 @@ import ferme from "./icons/ferme.png";
 import mine from "./icons/mine-de-cristal.png";
 import hotel from "./icons/hotel-de-ville.png";
 import canon from "./icons/canon.png";
+import caserne from "./icons/caserne.png";
 
 export const HUD_ICONS: Record<string, string> = {
   cristaux, bois, pierre, villageois,
-  "maison": maison, "ferme": ferme, "mine-de-cristal": mine, "hotel-de-ville": hotel, "canon": canon,
+  "maison": maison, "ferme": ferme, "mine-de-cristal": mine, "hotel-de-ville": hotel, "canon": canon, "caserne": caserne,
   // Pas encore d'icône dédiée pour le port : la pierre qu'il fait venir par bateau.
   "port": pierre,
 };
@@ -69,6 +70,26 @@ export function useAetherHud(buildings: HudBuilding[], villagerMax: number) {
     setState(stateRef.current);
   }, []);
 
+  /** Paie un coût (formation de troupes). Renvoie la raison du refus, ou undefined si c'est payé. */
+  const pay = useCallback((cost: Partial<eco.Stock>): string | undefined => {
+    const next = eco.pay(stateRef.current, cost);
+    if (typeof next === "string") return next;
+    stateRef.current = next;
+    setState(next);
+    return undefined;
+  }, []);
+
+  /** Rend un coût payé (formation annulée), dans la limite des réserves. */
+  const refund = useCallback((cost: Partial<eco.Stock>) => {
+    let next = stateRef.current;
+    for (const r of eco.RESOURCE_IDS) if (cost[r]) next = eco.addResource(next, r, cost[r]!);
+    stateRef.current = next;
+    setState(next);
+  }, []);
+
+  /** Ressources qui manquent pour ce coût (pour griser les boutons). */
+  const lacks = useCallback((cost: Partial<eco.Stock>) => eco.RESOURCE_IDS.some(r => (cost[r] ?? 0) > stateRef.current.stock[r]), []);
+
   const addResource = useCallback((id: string) => {
     stateRef.current = eco.addResource(stateRef.current, id as eco.ResourceId, 250);
     setState(stateRef.current);
@@ -80,7 +101,7 @@ export function useAetherHud(buildings: HudBuilding[], villagerMax: number) {
     const lack = eco.missing(state, b.id);
     const prod = rules?.produces;
     const detail = [b.cells ? `${b.cells}×${b.cells} cases` : "bord de l'île",
-      prod ? `+${prod.perMinute} ${eco.RESOURCE_LABELS[prod.resource].toLowerCase()}/min` : b.id === "maison" ? "+3 villageois" : b.id === "canon" ? "défend l'île" : ""]
+      prod ? `+${prod.perMinute} ${eco.RESOURCE_LABELS[prod.resource].toLowerCase()}/min` : b.id === "maison" ? "+3 villageois" : b.id === "canon" ? "défend l'île" : b.id === "caserne" ? "forme des troupes" : ""]
       .filter(Boolean).join(" · ");
     return {
       id: b.id, label: b.label, icon: HUD_ICONS[b.id] ?? maison, detail,
@@ -106,5 +127,5 @@ export function useAetherHud(buildings: HudBuilding[], villagerMax: number) {
     ],
     shop, bubbles, onCollect: collect, onAddResource: addResource,
   };
-  return { hud, sceneCallbacks, reset };
+  return { hud, sceneCallbacks, reset, pay, refund, lacks, stock: state.stock };
 }

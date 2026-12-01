@@ -242,6 +242,47 @@ export class DefenseSfx {
     }
   }
 
+  /** Fanfare de la caserne : trois notes de cuivre qui montent (troupe formée). */
+  fanfare() {
+    const v = this.voice(undefined, 0.14, 0.7);
+    if (!v) return;
+    const { ctx, out, t } = v;
+    const notes: [number, number, number][] = [[392, 0, 0.16], [523, 0.17, 0.16], [659, 0.34, 0.42]];
+    for (const [f, dt, len] of notes) {
+      const tt = t + dt;
+      const lp = ctx.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.setValueAtTime(900, tt);
+      lp.frequency.linearRampToValueAtTime(2600, tt + 0.06);
+      lp.frequency.linearRampToValueAtTime(1300, tt + len);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, tt);
+      g.gain.exponentialRampToValueAtTime(1, tt + 0.03);
+      g.gain.setValueAtTime(0.9, tt + len - 0.05);
+      g.gain.exponentialRampToValueAtTime(0.0001, tt + len + 0.12);
+      lp.connect(g).connect(out);
+      for (const det of [-5, 4]) {
+        const o = ctx.createOscillator();
+        o.type = "sawtooth";
+        o.frequency.value = f;
+        o.detune.value = det;
+        o.connect(lp);
+        o.start(tt);
+        o.stop(tt + len + 0.15);
+      }
+    }
+    // Petit roulement de tambour sous la fanfare.
+    for (let i = 0; i < 5; i++) {
+      const tt = t + i * 0.07;
+      const s = this.noise(ctx, tt, 0.06);
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.value = 220;
+      bp.Q.value = 1.5;
+      s.connect(bp).connect(this.env(ctx, tt, 0.7 - i * 0.08, 0.002, 0.06)).connect(out);
+    }
+  }
+
   /** Cor d'alarme du raid : deux notes graves de cuivre, deux fois. */
   alarm() {
     const v = this.voice(undefined, 0.22, 0.9);

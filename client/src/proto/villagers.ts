@@ -22,7 +22,8 @@ export type Carry = "caisse" | "cristal" | "panier" | "arrosoir";
 
 /** Une étape du plan d'un villageois. */
 export type Step =
-  | { k: "go"; to: Vector3; near?: number }
+  /** Marche jusqu'à `to` ; `max` : abandonne au bout de max secondes (suivre un chef qui bouge). */
+  | { k: "go"; to: Vector3; near?: number; max?: number }
   /** Marche en ligne droite (pontons du port), hauteur relevée sur `deck` s'il est donné. */
   | { k: "direct"; path: Vector3[]; deck?: AbstractMesh[] }
   /** Geste sur place. « prendre » fait apparaître `what` au sol et le soulève ; « poser » le dépose
@@ -32,7 +33,11 @@ export type Step =
   /** Entre dans un bâtiment (marche vers `face`, disparaît) puis ressort au même endroit. */
   | { k: "hide"; t: number; face?: Vector3 }
   | { k: "carry"; what?: Carry }
-  | { k: "call"; fn: () => void };
+  | { k: "call"; fn: () => void }
+  /** Joue un clip quelconque du modèle sur place (ex. « guetter » des troupes) pendant t secondes. */
+  | { k: "play"; clip: string; t: number; face?: Vector3 }
+  /** Attend sur place (pose de repos) que fn() renvoie vrai, au plus `max` secondes. */
+  | { k: "until"; fn: () => boolean; max?: number; face?: Vector3 };
 
 /** Ce que la vie du village voit d'un villageois. */
 export interface VillagerInfo {
@@ -61,6 +66,12 @@ export interface CrowdOptions {
   /** Fabrique l'objet porté (caisse, cristal…). */
   makeCarry?: (what: Carry) => TransformNode;
   shadows?: ShadowGenerator;
+  /** Remplace des clips par d'autres du même modèle (troupes : « attendre » → « garde »). */
+  clipMap?: Record<string, string>;
+  /** Vitesse de marche (m/s) tirée entre ces bornes ; les troupes marchent au même pas. */
+  speedRange?: [number, number];
+  /** Préfixe des noms de nœuds (« villageois » par défaut). */
+  name?: string;
 }
 
 interface Villager extends VillagerInfo {
@@ -97,7 +108,8 @@ interface Villager extends VillagerInfo {
  *  accéléré ou ralenti pour que les pieds ne glissent pas. */
 export const CLIP_SPEED: Record<string, number> = { marcher: 1.1, porter_marcher: 0.95, pousser_traineau: 0.9, tirer_traineau: 0.9 };
 /** Clips qui tournent en boucle (les autres se jouent une fois). */
-const LOOPING = new Set(["attendre", "marcher", "porter_marcher", "porter_attendre", "recolter", "arroser", "discuter", "pousser_traineau", "tirer_traineau"]);
+const LOOPING = new Set(["attendre", "marcher", "porter_marcher", "porter_attendre", "recolter", "arroser", "discuter", "pousser_traineau", "tirer_traineau",
+  "garde", "marcher_arme", "guetter", "pointer"]);
 /** Objets tenus à deux mains devant soi (marche « porter »). */
 const HELD = new Set<Carry>(["caisse", "panier", "cristal"]);
 /** Un villageois chargé marche un peu moins vite. */
@@ -197,7 +209,7 @@ export class VillagerCrowd {
     }
   }
 
-  private nearestWalkable(p: Vector3): Vector3 | undefined {
+  nearestWalkable(p: Vector3): Vector3 | undefined {
     for (let r = 1; r < 30; r += 1) {
       for (let a = 0; a < 16; a++) {
         const x = p.x + Math.cos(a / 16 * Math.PI * 2) * r, z = p.z + Math.sin(a / 16 * Math.PI * 2) * r;
@@ -238,13 +250,14 @@ export class VillagerCrowd {
   }
 
   /** Ajoute n villageois, autour d'un point si fourni. */
-  spawn(n: number, near?: Vector3) {
-    if (!this.template) return;
+  spawn(n: number, near?: Vector3, ring: [number, number] = [5, 9]): VillagerInfo[] {
+    const born: VillagerInfo[] = [];
+    if (!this.template) return born;
     for (let i = 0; i < n; i++) {
       let spot: Vector3 | undefined;
       if (near) {
         for (let k = 0; k < 20 && !spot; k++) {
-          const a = rand(0, Math.PI * 2), d = rand(5, 9);
+          const a = rand(0, Math.PI * 2), d = rand(ring[0], ring[1]);
           const x = near.x + Math.cos(a) * d, z = near.z + Math.sin(a) * d;
           const y = this.walkable(x, z) ? this.groundHeight(x, z) : null;
           if (y !== null) spot = new Vector3(x, y, z);
@@ -252,7 +265,7 @@ export class VillagerCrowd {
       }
       spot ??= this.randomSpot();
       if (!spot) continue;
-      const name = `villageois-${this.villagers.length + 1}`;
+      const name = `${this.opts.name ?? "villageois"}-${this.nextId + 1}`;
       const root = new TransformNode(name, this.scene);
       const body = new TransformNode(`${name}-corps`, this.scene);
       body.parent = root;
@@ -269,7 +282,7 @@ export class VillagerCrowd {
       root.rotation.y = heading;
       const v: Villager = {
         id: ++this.nextId, data: {}, plan: [], stepTime: 0,
-        root, body, pos: spot.clone(), heading, speed: rand(0.95, 1.3), phase: rand(0, 6), wait: rand(0, 3), stuck: 0,
+        root, body, pos: spot.clone(), heading, speed: rand(...(this.opts.speedRange ?? [0.95, 1.3])), phase: rand(0, 6), wait: rand(0, 3), stuck: 0,
         clips, prop, walking: true, rate: rand(0.9, 1.1),
       };
       this.setWalking(v, false);
@@ -277,7 +290,9 @@ export class VillagerCrowd {
       const idle = clips.get("attendre");
       if (idle) idle.goToFrame(idle.from + Math.random() * (idle.to - idle.from));
       this.villagers.push(v);
+      born.push(v);
     }
+    return born;
   }
 
   /** Copie du modèle : ses clips (par nom) et l'os où l'on accroche l'objet porté. */
@@ -298,6 +313,7 @@ export class VillagerCrowd {
 
   /** Joue un clip (sans le relancer s'il tourne déjà) ; rate = vitesse de lecture. */
   private play(v: Villager, clip: string, rate = 1) {
+    clip = this.opts.clipMap?.[clip] ?? clip;
     const g = v.clips.get(clip);
     if (!g) return;
     if (v.clip === clip) {
@@ -336,6 +352,7 @@ export class VillagerCrowd {
     return {
       root,
       play: (clip, rate = 1) => {
+        clip = this.opts.clipMap?.[clip] ?? clip;
         const g = clips.get(clip);
         if (!g) return;
         if (current === clip) { g.speedRatio = rate; return; }
@@ -358,6 +375,20 @@ export class VillagerCrowd {
       v.carry?.node.dispose();
       v.clips.forEach(g => g.dispose()); v.root.dispose();
     }
+  }
+
+  /** Retire un villageois précis (troupe licenciée). */
+  removeOne(info: VillagerInfo) {
+    const i = this.villagers.indexOf(info as Villager);
+    if (i < 0) return;
+    const [v] = this.villagers.splice(i, 1);
+    v.carry?.node.dispose();
+    v.clips.forEach(g => g.dispose()); v.root.dispose();
+  }
+
+  /** Cache ou montre un villageois (soldat monté sur un canon : c'est un pantin qui le remplace). */
+  setVisible(info: VillagerInfo, visible: boolean) {
+    (info as Villager).root.setEnabled(visible);
   }
 
   /** Interrompt le plan d'un villageois (son lieu de travail a disparu…). */
@@ -436,6 +467,16 @@ export class VillagerCrowd {
         }
         return true;
       }
+      case "play":
+        this.face(v, step.face, dt);
+        this.play(v, step.clip, v.rate);
+        if (v.stepTime >= step.t) { v.walking = true; done(); }
+        return true;
+      case "until":
+        this.setWalking(v, false);
+        this.face(v, step.face, dt);
+        if (step.fn() || v.stepTime >= (step.max ?? Infinity)) done();
+        return true;
       case "wait":
         this.setWalking(v, false);
         this.face(v, step.face, dt);
@@ -497,7 +538,7 @@ export class VillagerCrowd {
         }
         const r = this.moveToward(v, dt, step.near ?? 0.6);
         // Arrivé, ou bloqué trop longtemps : on passe à la suite.
-        if (r === "arrived" || v.stepTime > 90 || (r === "stuck" && v.stuck > 12)) { v.stuck = 0; done(); }
+        if (r === "arrived" || v.stepTime > (step.max ?? 90) || (r === "stuck" && v.stuck > 12)) { v.stuck = 0; done(); }
         return true;
       }
     }

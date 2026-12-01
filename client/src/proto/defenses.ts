@@ -15,7 +15,7 @@ import { CreateSphere } from "@babylonjs/core/Meshes/Builders/sphereBuilder";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { Scene } from "@babylonjs/core/scene";
-import { DEFENSE } from "./catalog";
+import { ARMY, DEFENSE } from "./catalog";
 import { DefenseFx } from "./fx";
 import { DefenseSfx } from "./sfx";
 
@@ -74,6 +74,10 @@ export interface DefenseOptions {
   /** Charge un modèle de art/exports (même cache que les bâtiments). */
   template: (file: string) => Promise<AssetContainer>;
   onStatus: (text: string) => void;
+  /** Vrai si le canon a un servant (troops.ts) ; sans servant, il recharge ARMY.uncrewedReload fois plus lentement. */
+  crewed?: (key: string) => boolean;
+  /** Appelé à chaque tir (le servant met le feu puis recharge). */
+  onFire?: (key: string) => void;
 }
 
 function findNode(root: TransformNode, suffix: string): TransformNode | undefined {
@@ -338,7 +342,9 @@ export class DefenseSystem {
   }
 
   private fire(c: Cannon, v0: Vector3, target?: Raider) {
-    c.cooldown = DEFENSE.reload + rnd(-0.3, 0.3);
+    const crew = this.opt.crewed ? this.opt.crewed(c.key) : true;
+    c.cooldown = (DEFENSE.reload + rnd(-0.3, 0.3)) * (crew ? 1 : ARMY.uncrewedReload);
+    this.opt.onFire?.(c.key);
     c.fire?.stop();
     c.fire?.start(false, 1.0);
     c.muzzle.computeWorldMatrix(true);

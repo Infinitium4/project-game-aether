@@ -25,6 +25,7 @@ export const RULES: Record<string, BuildingRules> = {
   "port": { cost: { bois: 400, pierre: 250, cristaux: 100 }, xp: 60, produces: { resource: "pierre", perMinute: 90, storage: 150 } },
   "hotel-de-ville": { cost: { bois: 500, pierre: 400, cristaux: 200 }, xp: 80, addsCapacity: 1500 },
   "canon": { cost: { bois: 150, pierre: 250, cristaux: 50 }, xp: 35 },
+  "caserne": { cost: { bois: 300, pierre: 250, cristaux: 60 }, xp: 50 },
 };
 
 export const START_STOCK: Stock = { cristaux: 300, bois: 900, pierre: 600 };
@@ -112,6 +113,15 @@ export function collect(state: EconomyState, key: string): EconomyState {
     stock: { ...state.stock, [prod.resource]: state.stock[prod.resource] + take },
     producers: { ...state.producers, [key]: { ...p, stored: p.stored - take } },
   };
+}
+
+/** Paie un coût quelconque (formation de troupes) : nouvel état, ou la raison du refus. */
+export function pay(state: EconomyState, cost: Partial<Stock>): EconomyState | string {
+  const lack = RESOURCE_IDS.filter(r => (cost[r] ?? 0) > state.stock[r]);
+  if (lack.length) return `Il manque ${lack.map(r => `${(cost[r] ?? 0) - Math.floor(state.stock[r])} ${RESOURCE_LABELS[r].toLowerCase()}`).join(", ")}.`;
+  const stock = { ...state.stock };
+  for (const r of RESOURCE_IDS) stock[r] -= cost[r] ?? 0;
+  return { ...state, stock };
 }
 
 export function addResource(state: EconomyState, r: ResourceId, amount: number): EconomyState {

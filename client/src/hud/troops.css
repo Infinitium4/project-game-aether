@@ -1,0 +1,42 @@
+/* Menu de la caserne : reprend le panneau de la boutique (hud.css) et ajoute l'armée et la file. */
+.ah-root .ah-troops { pointer-events: auto; width: min(46em, calc(100% - 2em)); }
+.ah-card-troupe-terre { --accent: #1f8a63; --accent-light: #b4f2d6; }
+.ah-card-troupe-ciel { --accent: #2f86c8; --accent-light: #c4ecff; }
+.ah-card-troupe-police { --accent: #7c55c4; --accent-light: #e3d3ff; }
+.ah-troops .ah-card small { min-height: 3.9em; }
+.ah-troops .ah-card-art img { width: 6em; height: 6em; }
+.ah-troop-count {
+  position: absolute; right: .35em; bottom: .2em; z-index: 2; font-size: 1.25em; color: #fff;
+}
+.ah-time { color: var(--ah-gold-light) !important; }
+.ah-time .ah-icon { width: 1.2em; height: 1.2em; }
+
+.ah-army { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .4em 1em; margin: 0 .2em .8em; }
+.ah-army-cap { display: flex; align-items: center; gap: .6em; }
+.ah-army-cap b { font-size: 1.15em; color: #fff; }
+.ah-army-cap i, .ah-queue-item i {
+  position: relative; display: block; width: 9em; height: .8em; border-radius: .4em; overflow: hidden;
+  background: #05201a; box-shadow: inset 0 0 0 .12em var(--ah-ink);
+}
+.ah-army-cap em, .ah-queue-item em {
+  position: absolute; inset: .12em auto .12em .12em; border-radius: .3em;
+  background: linear-gradient(#c9fff7, var(--ah-turquoise) 45%, #13867e); transition: width .25s linear;
+}
+.ah-army-info { font-size: .8em; color: #cfe9dc; }
+.ah-army-info b { color: var(--ah-gold-light); }
+
+.ah-queue { display: flex; flex-wrap: wrap; gap: .6em; min-height: 3.6em; margin-top: .9em; padding: .5em .6em; border-radius: .8em; background: rgba(3, 22, 17, .55); box-shadow: inset 0 0 0 .12em rgba(230, 189, 79, .35); }
+.ah-queue p { margin: auto; font-size: .82em; color: #cfe9dc; }
+.ah-queue-item { position: relative; display: flex; flex-direction: column; align-items: center; gap: .2em; width: 4.6em; }
+.ah-queue-item img { width: 3em; height: 3em; border-radius: .6em; background: radial-gradient(circle, #2c6a55, #0f382c); box-shadow: 0 0 0 .12em var(--ah-ink); filter: grayscale(.6) brightness(.8); }
+.ah-queue-item.ah-active img { filter: none; box-shadow: 0 0 0 .12em var(--ah-gold), 0 0 0 .24em var(--ah-ink); }
+.ah-queue-item i { width: 100%; height: .55em; }
+.ah-queue-item small { font-size: .7em; color: #fff; }
+.ah-queue-x {
+  position: absolute; top: -.4em; right: -.1em; width: 1.5em; height: 1.5em; padding: 0; display: grid; place-items: center; border: 0; border-radius: 50%;
+  background: radial-gradient(circle at 40% 30%, #ff9f8c, var(--ah-red) 60%, #8f2618); box-shadow: 0 0 0 .12em var(--ah-ink); cursor: pointer;
+}
+.ah-queue-x .ah-icon { width: 70%; height: 70%; }
+
+.ah-badged { position: relative; display: inline-flex; }
+.ah-badged .ah-pip { top: -.3em; right: -.3em; font-size: .85em; }
