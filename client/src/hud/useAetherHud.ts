@@ -79,6 +79,7 @@ export function useAetherHud(buildings: HudBuilding[], villagerMax: number) {
     const lack = eco.missing(state, b.id);
     const prod = rules?.produces;
     const detail = [b.cells ? `${b.cells}×${b.cells} cases` : "bord de l'île",
+      prod && b.id === "mine-de-cristal" ? `+${Math.round(prod.perMinute * 60)} cristaux/h` :
       prod ? `+${prod.perMinute} ${eco.RESOURCE_LABELS[prod.resource].toLowerCase()}/min` : b.id === "maison" ? "+3 villageois" : ""]
       .filter(Boolean).join(" · ");
     return {
@@ -91,7 +92,7 @@ export function useAetherHud(buildings: HudBuilding[], villagerMax: number) {
   const bubbles: HudBubble[] = Object.values(state.producers).flatMap(p => {
     const prod = eco.RULES[p.typeId]?.produces;
     const top = tops[p.key];
-    if (!prod || !top || p.stored < prod.storage * 0.15) return [];
+    if (!prod || !top || p.stored < (p.typeId === "mine-de-cristal" ? 1 : prod.storage * 0.15)) return [];
     const full = p.stored >= prod.storage;
     return [{ key: p.key, world: { ...top, y: top.y + 1.5 }, icon: HUD_ICONS[prod.resource], text: full ? "Plein !" : `+${Math.floor(p.stored)}`, full }];
   });

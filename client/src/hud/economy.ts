@@ -21,7 +21,7 @@ export interface BuildingRules {
 export const RULES: Record<string, BuildingRules> = {
   "maison": { cost: { bois: 120, pierre: 60 }, xp: 20 },
   "ferme": { cost: { bois: 150, pierre: 100 }, xp: 30, produces: { resource: "bois", perMinute: 90, storage: 120 } },
-  "mine-de-cristal": { cost: { bois: 250, pierre: 150 }, xp: 40, produces: { resource: "cristaux", perMinute: 60, storage: 90 } },
+  "mine-de-cristal": { cost: { bois: 250, pierre: 150 }, xp: 40, produces: { resource: "cristaux", perMinute: 100 / 60, storage: 500 } },
   "port": { cost: { bois: 400, pierre: 250, cristaux: 100 }, xp: 60, produces: { resource: "pierre", perMinute: 90, storage: 150 } },
   "hotel-de-ville": { cost: { bois: 500, pierre: 400, cristaux: 200 }, xp: 80, addsCapacity: 1500 },
 };

@@ -26,7 +26,7 @@ import { PointerEventTypes } from "@babylonjs/core/Events/pointerEvents";
 import { KeyboardEventTypes } from "@babylonjs/core/Events/keyboardEvents";
 import { Ray } from "@babylonjs/core/Culling/ray";
 import { Scene } from "@babylonjs/core/scene";
-import { ASSET_ROOT, BUILD_SECONDS, BUILDINGS, GRID_BORDER, GRID_CELL, islandFileFromUrl, SHIPS_BY_DOCK, VILLAGER_FILE, VILLAGERS, type BuildingType } from "./catalog";
+import { ASSET_ROOT, BUILD_SECONDS, BUILDINGS, GRID_BORDER, GRID_CELL, islandFileFromUrl, modelUrl, SHIPS_BY_DOCK, VILLAGER_FILE, VILLAGERS, type BuildingType } from "./catalog";
 import { VillagerCrowd, type Circle, type Step } from "./villagers";
 import { createBackdrop } from "./backdrop";
 import { createDistantIslands } from "./distantIslands";
@@ -202,7 +202,7 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
   const islandFile = islandFileFromUrl();
   let island: AssetContainer;
   try {
-    island = await LoadAssetContainerAsync(ASSET_ROOT + islandFile, scene);
+    island = await LoadAssetContainerAsync(modelUrl(islandFile), scene);
   } catch {
     throw new Error(`île introuvable ou illisible : art/exports/${islandFile}`);
   }
@@ -278,7 +278,7 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
   function template(file: string) {
     let t = templates.get(file);
     if (!t) {
-      t = LoadAssetContainerAsync(ASSET_ROOT + file, scene);
+      t = LoadAssetContainerAsync(modelUrl(file), scene);
       templates.set(file, t);
     }
     return t;
