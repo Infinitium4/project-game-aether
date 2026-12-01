@@ -26,7 +26,7 @@ import { PointerEventTypes } from "@babylonjs/core/Events/pointerEvents";
 import { KeyboardEventTypes } from "@babylonjs/core/Events/keyboardEvents";
 import { Ray } from "@babylonjs/core/Culling/ray";
 import { Scene } from "@babylonjs/core/scene";
-import { ASSET_ROOT, BUILD_SECONDS, BUILDINGS, GRID_BORDER, GRID_CELL, islandFileFromUrl, SHIPS_BY_DOCK, VILLAGER_FILE, VILLAGERS, type BuildingType } from "./catalog";
+import { ASSET_ROOT, BUILD_SECONDS, BUILDINGS, GRID_BORDER, GRID_CELL, islandFileFromUrl, modelUrl, SHIPS_BY_DOCK, VILLAGER_FILE, VILLAGERS, type BuildingType } from "./catalog";
 import { VillagerCrowd, type Circle, type Step } from "./villagers";
 import { createBackdrop } from "./backdrop";
 import { createDistantIslands } from "./distantIslands";
@@ -55,7 +55,9 @@ export interface ProtoCallbacks {
   canBuild?: (typeId: string) => string | undefined;
   /** HUD : chantier lancé par le joueur (le coût est payé à ce moment-là), avec sa pose pour la
    * sauvegarde. Pas appelé pour les bâtiments rechargés avec restore(). */
-  onBuildStarted?: (key: string, typeId: string, pose: BuildingPose) => void;
+  onBuildStarted?: (key: string, typeId: string) => void;
+  onRestoreStarted?: (key: string, typeId: string) => void;
+  onBuildRequest?: (typeId: string, pose: BuildingPose) => Promise<{ id: string; remainingMs: number } | undefined>;
   /** HUD : bâtiment terminé, avec le point au-dessus du toit où accrocher une bulle. */
   onBuildFinished?: (key: string, typeId: string, top: { x: number; y: number; z: number }) => void;
 }
@@ -74,6 +76,7 @@ export interface BuildingPose {
 
 /** Bâtiment sauvegardé à reconstruire au chargement. */
 export interface RestoredBuilding extends BuildingPose {
+  id: string;
   buildingId: string;
   /** Temps de chantier restant (ms), 0 si le bâtiment est terminé. */
   remainingMs: number;
@@ -202,7 +205,7 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
   const islandFile = islandFileFromUrl();
   let island: AssetContainer;
   try {
-    island = await LoadAssetContainerAsync(ASSET_ROOT + islandFile, scene);
+    island = await LoadAssetContainerAsync(modelUrl(islandFile), scene);
   } catch {
     throw new Error(`île introuvable ou illisible : art/exports/${islandFile}`);
   }
@@ -278,7 +281,7 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
   function template(file: string) {
     let t = templates.get(file);
     if (!t) {
-      t = LoadAssetContainerAsync(ASSET_ROOT + file, scene);
+      t = LoadAssetContainerAsync(modelUrl(file), scene);
       templates.set(file, t);
     }
     return t;
@@ -586,26 +589,40 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
     refreshSlotRings();
   }
 
-  const pointerObs = scene.onPointerObservable.add(info => {
+  let placing = false;
+  const pointerObs = scene.onPointerObservable.add(async info => {
     if (info.type === PointerEventTypes.POINTERMOVE) updateGhost();
     if (info.type !== PointerEventTypes.POINTERTAP) return;
     const button = (info.event as PointerEvent).button;
     if (button === 2) { void select(undefined); return; }
-    if (button !== 0 || !selected) return;
+    if (button !== 0 || !selected || placing) return;
     updateGhost();
     const c = candidate;
     if (!c) return;
     if (!c.ok) { cb.onStatus(`Impossible ici : ${c.reason}.`); return; }
     const refused = cb.canBuild?.(selected.id);
     if (refused) { cb.onStatus(refused); return; }
-    const key = placement.add(selected.id, c.fp, c.slotId);
-    if (!key) { cb.onStatus("Impossible ici : la place vient d'être prise."); return; }
-    cb.onStatus(`${selected.label} en chantier…`);
-    cb.onPlacedCount(placement.count, 0);
-    cb.onBuildStarted?.(key, selected.id, { x: c.pos.x, y: c.pos.y, z: c.pos.z, angle: c.angle, footprint: c.fp, slotId: c.slotId });
-    void build(selected, c, key);
-    if (slotOnly(selected)) { void select(undefined); return; }
-    updateGhost();
+    const type = selected;
+    placing = true;
+    try {
+      const confirmed = await cb.onBuildRequest?.(type.id, {
+        x: c.pos.x, y: c.pos.y, z: c.pos.z, angle: c.angle, footprint: c.fp, slotId: c.slotId,
+      });
+      if (signal.aborted) return;
+      const localKey = placement.add(type.id, c.fp, c.slotId);
+      if (!localKey) { cb.onStatus("Impossible ici : la place vient d\u2019\u00eatre prise."); return; }
+      const key = confirmed?.id ?? localKey;
+      cb.onStatus(type.label + " en chantier\u2026");
+      cb.onPlacedCount(placement.count, 0);
+      cb.onBuildStarted?.(key, type.id);
+      void build(type, c, key, confirmed?.remainingMs);
+      if (slotOnly(type) && selected === type) void select(undefined);
+      else updateGhost();
+    } catch (error) {
+      if (!signal.aborted) cb.onStatus("Sauvegarde refus\u00e9e : " + (error instanceof Error ? error.message : String(error)));
+    } finally {
+      placing = false;
+    }
   });
   disposers.push(() => scene.onPointerObservable.remove(pointerObs));
 
@@ -638,6 +655,9 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
       },
       candidate: () => candidate && { ok: candidate.ok, reason: candidate.reason, slotId: candidate.slotId, fp: candidate.fp, pos: candidate.pos.asArray() },
       placedCount: () => placement.count,
+      grid,
+      buildable: [...buildable],
+      groundY,
       slots,
       slotIds: slots.map(s => s.id),
       meshCount: () => scene.meshes.length,
@@ -701,7 +721,8 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
         const key = placement.add(type.id, b.footprint, b.slotId);
         if (!key) { console.warn(`Bâtiment sauvegardé qui chevauche un autre : ${b.buildingId}`); continue; }
         const c: Candidate = { pos: new Vector3(b.x, b.y, b.z), angle: b.angle, fp: b.footprint, slotId: b.slotId, ok: true };
-        void build(type, c, key, Math.max(0, b.remainingMs));
+        cb.onRestoreStarted?.(b.id, type.id);
+        void build(type, c, b.id, Math.max(0, b.remainingMs));
         restored++;
       }
       cb.onPlacedCount(placement.count, 0);

@@ -22,6 +22,20 @@ namespace Aether.Api.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("Aether.Islands.CrystalWallet", b =>
+                {
+                    b.Property<Guid>("PlayerId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("Balance")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("PlayerId");
+
+                    b.ToTable("CrystalWallets");
+                });
+
             modelBuilder.Entity("Aether.Islands.IslandBuilding", b =>
                 {
                     b.Property<Guid>("Id")
@@ -51,11 +65,17 @@ namespace Aether.Api.Persistence.Migrations
                     b.Property<double>("HalfWidth")
                         .HasColumnType("double precision");
 
+                    b.Property<long>("HarvestVersion")
+                        .HasColumnType("bigint");
+
                     b.Property<int>("Level")
                         .HasColumnType("integer");
 
                     b.Property<Guid>("PlayerId")
                         .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("ProductionCursor")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTimeOffset>("ReadyAt")
                         .HasColumnType("timestamp with time zone");

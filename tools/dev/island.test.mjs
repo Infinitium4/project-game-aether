@@ -33,7 +33,7 @@ test("île sauvegardée : bâtiments sur la grille, port sur son emplacement, se
   assert.equal((await place(cookie, { ...port(0, 0), slotId: "BUILD_01" })).status, 400, "port hors de BUILD_PORT");
 
   // Tous les bâtiments de la grille sont acceptés, bord à bord.
-  const accepted = [onGrid("maison", 4, 0, 0), onGrid("ferme", 6, 15, 0), onGrid("mine-de-cristal", 7, 0, 22.5),
+  const accepted = [onGrid("maison", 4, 0, 0), onGrid("ferme", 6, 15, 0), onGrid("mine-de-cristal", 7, 1.5, 22.5),
     onGrid("hotel-de-ville", 8, -18, 0)];
   for (const body of accepted) assert.equal((await place(cookie, body)).status, 201, body.buildingId);
   assert.equal((await place(cookie, onGrid("maison", 4, 3, 3))).status, 409, "chevauchement refusé");

@@ -48,6 +48,14 @@ export const SHIPS_BY_DOCK: Record<string, string[]> = {
 };
 
 export const ASSET_ROOT = "/proto-assets/";
+
+export function modelUrl(file: string) {
+  if (file === ISLAND_FILE) return "/assets/islands/ile-a-v2.glb";
+  if (/^batiments\/(maison|mine-de-cristal)(-chantier)?\.glb$/.test(file)) {
+    return "/assets/buildings/" + file.slice("batiments/".length);
+  }
+  return ASSET_ROOT + file;
+}
 /** Durée de l'échafaudage avant d'afficher le bâtiment terminé (secondes). */
 /** Taille d'une case de la grille de construction (m) et marge de bord, en cases. */
 export const GRID_CELL = 3;

@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import "./hud.css";
 import { Icon, type IconName } from "./icons";
 
-export interface HudResource { id: string; label: string; icon: string; amount: number; max: number; }
+export interface HudResource { id: string; label: string; icon: string; amount: number; max: number; canAdd?: boolean; }
 export interface HudCounter { id: string; label: string; icon: string; value: string; }
 export interface HudCost { icon: string; amount: number; missing: boolean; }
 export interface HudShopItem {
@@ -95,7 +95,7 @@ export function GameHud(p: GameHudProps) {
       <section className="ah-resources" aria-label="Ressources">
         {p.resources.map(r => (
           <div key={r.id} className={`ah-res ah-res-${r.id}`} title={`${r.label} : ${fmt(r.amount)} / ${fmt(r.max)}`}>
-            {p.onAddResource && (
+            {p.onAddResource && r.canAdd !== false && (
               <button className="ah-plus" aria-label={`Ajouter des ${r.label.toLowerCase()} (essai)`} onClick={() => p.onAddResource!(r.id)}>
                 <Icon name="plus" />
               </button>

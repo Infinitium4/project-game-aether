@@ -7,8 +7,11 @@ public sealed class AetherDbContext(DbContextOptions<AetherDbContext> options) :
 {
     public DbSet<IslandBuilding> Buildings => Set<IslandBuilding>();
 
+    public DbSet<CrystalWallet> CrystalWallets => Set<CrystalWallet>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<CrystalWallet>().HasKey(wallet => wallet.PlayerId);
         var building = modelBuilder.Entity<IslandBuilding>();
         building.HasKey(b => b.Id);
         building.HasIndex(b => b.PlayerId);
