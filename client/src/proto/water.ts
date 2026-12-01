@@ -269,7 +269,7 @@ function ribbonMesh(scene: Scene, name: string, rows: Row[]) {
  * paroi rocheuse la plus proche (à `height` m au-dessus de l'eau), puis on suit sa surface vers le bas.
  */
 function wallFallRows(rocks: AbstractMesh[], pool: Vector3, height = 14): Row[] | undefined {
-  rocks.forEach(m => { m.computeWorldMatrix(true); m.refreshBoundingInfo(); });
+  rocks.forEach(m => { m.computeWorldMatrix(true); m.refreshBoundingInfo({}); });
   const hitAt = (y: number, dir: Vector3, len: number) =>
     new Ray(new Vector3(pool.x, y, pool.z), dir, len).intersectsMeshes(rocks)[0];
   let best: { dir: Vector3; d: number } | undefined;
