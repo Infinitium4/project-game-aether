@@ -1,8 +1,8 @@
 // Vie du village : chaque villageois a une maison et souvent un métier, et enchaîne des tâches
 // au lieu d'errer. Fermiers (récolter, arroser, rapporter un panier), mineurs (entrer dans la
 // mine, ressortir avec un cristal, le déposer), dockers (décharger les bateaux amarrés au port),
-// employé de l'hôtel de ville, et flâneurs qui discutent. Les mines ont aussi un traîneau qui fait
-// des allers-retours dans la galerie. Objets portés, tas de caisses et de cristaux : faits ici en
+// employé de l'hôtel de ville, et flâneurs qui discutent. Les mines ont aussi un traîneau qu'un
+// mineur pousse hors de la galerie, plein, et ramène en le tirant, vide. Objets portés, tas de caisses et de cristaux : faits ici en
 // formes simples, en attendant des modèles.
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
@@ -17,7 +17,7 @@ import type { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGener
 import type { Scene } from "@babylonjs/core/scene";
 import type { AirshipFleet } from "./airships";
 import type { Footprint } from "./placement";
-import type { Carry, Step, VillagerInfo } from "./villagers";
+import { CLIP_SPEED, type Carry, type Puppet, type Step, type VillagerInfo } from "./villagers";
 
 /** Places de travail par bâtiment. */
 export const JOBS: Record<string, number> = { ferme: 3, "mine-de-cristal": 2, port: 3, "hotel-de-ville": 1 };
@@ -37,8 +37,16 @@ export interface LifeBuilding {
 export interface LifeOptions {
   fleet: AirshipFleet;
   groundHeight: (x: number, z: number) => number | null;
+  /** Fabrique le mineur qui pousse le traîneau (undefined tant que le modèle n'est pas chargé). */
+  makeDriver?: (name: string) => Puppet | undefined;
   shadows?: ShadowGenerator;
 }
+
+/** Vitesse du traîneau (m/s), celle des clips « pousser » et « tirer ». */
+const SLED_SPEED = 0.9;
+/** Distance du centre du traîneau au villageois qui le pousse (derrière) ou le tire (devant). */
+const PUSH_GAP = 1.2 + 0.12 + 0.52;
+const PULL_GAP = 1.2 + 0.5 + 0.27;
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const pick = <T>(list: readonly T[]) => list[Math.floor(Math.random() * list.length)];
@@ -59,6 +67,7 @@ interface Sled {
   state: "sortie" | "dehors" | "retour" | "dedans";
   t: number;
   pile: Pile;
+  driver?: Puppet;
 }
 
 export class VillageLife {
@@ -92,7 +101,7 @@ export class VillageLife {
     this.buildings.clear();
     this.piles.forEach(p => p.node.dispose());
     this.piles.clear();
-    this.sleds.forEach(s => s.root.dispose());
+    this.sleds.forEach(s => { s.root.dispose(); s.driver?.dispose(); });
     this.sleds.clear();
   }
 
@@ -159,14 +168,14 @@ export class VillageLife {
     const job = this.buildings.get(v.data.job as string);
     // De temps en temps, il rentre chez lui un moment.
     if (home && Math.random() < (job ? 0.18 : 0.3)) {
-      return [{ k: "carry" }, { k: "go", to: this.door(home) }, { k: "hide", t: rand(8, 22) }, { k: "wait", t: rand(0.5, 2) }];
+      return [{ k: "carry" }, { k: "go", to: this.door(home) }, { k: "hide", t: rand(8, 22), face: home.node.position }, { k: "wait", t: rand(0.5, 2) }];
     }
     if (job) {
       switch (job.type) {
         case "ferme": return this.farmer(job);
         case "mine-de-cristal": return this.miner(job);
         case "port": return this.docker(job);
-        case "hotel-de-ville": return [{ k: "go", to: this.door(job) }, { k: "hide", t: rand(10, 25) }, { k: "wait", t: rand(1, 3) }];
+        case "hotel-de-ville": return [{ k: "go", to: this.door(job) }, { k: "hide", t: rand(10, 25), face: job.node.position }, { k: "wait", t: rand(1, 3) }];
       }
     }
     return this.idler();
@@ -188,7 +197,7 @@ export class VillageLife {
     }
     if (!watering) {
       // Rapporte le panier de la récolte.
-      steps.push({ k: "carry", what: "panier" }, { k: "go", to: this.depot(farm) }, { k: "work", t: 1.2, style: "frapper" });
+      steps.push({ k: "work", style: "prendre", what: "panier", face: farm.node.position }, { k: "go", to: this.depot(farm) }, { k: "work", style: "poser" });
     }
     steps.push({ k: "carry" });
     return steps;
@@ -199,11 +208,10 @@ export class VillageLife {
     return [
       { k: "carry" },
       { k: "go", to: this.door(mine, rand(-2.5, 2.5)) },
-      { k: "hide", t: rand(6, 12) }, // dans la galerie
-      { k: "carry", what: "cristal" },
+      { k: "hide", t: rand(6, 12), face: mine.node.position }, // dans la galerie
+      { k: "work", style: "prendre", what: "cristal", face: mine.node.position }, // ramasse le bloc qu'il a sorti
       { k: "go", to: pile ? pile.node.position.add(new Vector3(rand(-1.5, 1.5), 0, rand(-1.5, 1.5))) : this.depot(mine) },
-      { k: "work", t: 1.2, style: "frapper", face: pile?.node.position },
-      { k: "carry" },
+      { k: "work", style: "poser", face: pile?.node.position },
       { k: "call", fn: () => { if (pile) this.addTo(pile); } },
     ];
   }
@@ -231,11 +239,10 @@ export class VillageLife {
       { k: "carry" },
       { k: "go", to: land },
       { k: "direct", path: out, deck },
-      { k: "work", t: rand(1.5, 3), style: "frapper", face: d.pos.add(d.out.scale(4)) },
-      { k: "carry", what: "caisse" },
+      { k: "wait", t: rand(0.5, 1.5), face: d.pos.add(d.out.scale(4)) },
+      { k: "work", style: "prendre", what: "caisse", face: d.pos.add(d.out.scale(4)) },
       { k: "direct", path: [axis, pivot, stack.add(new Vector3(0, 0, -1.2))], deck },
-      { k: "work", t: 1, style: "frapper", face: stack },
-      { k: "carry" },
+      { k: "work", style: "poser", face: stack },
       { k: "call", fn: () => this.addTo(pile) },
       { k: "direct", path: [pivot, land], deck },
     ];
@@ -298,6 +305,23 @@ export class VillageLife {
       const montant2 = montant.clone(`${name}-montant2`);
       montant2.position.z = -0.6;
     }
+    // Poignée de poussée à l'arrière (-Z), brancards pour tirer à l'avant (+Z).
+    const poignee = CreateBox(`${name}-poignee`, { width: 0.95, height: 0.07, depth: 0.07 }, this.scene);
+    poignee.material = wood;
+    poignee.parent = root;
+    poignee.position.set(0, 1.0, -1.32);
+    for (const x of [-0.42, 0.42]) {
+      const montant = CreateBox(`${name}-montant-poignee`, { width: 0.07, height: 0.6, depth: 0.07 }, this.scene);
+      montant.material = wood;
+      montant.parent = root;
+      montant.position.set(x, 0.72, -1.27);
+      montant.rotation.x = -0.15;
+      const brancard = CreateBox(`${name}-brancard`, { width: 0.06, height: 0.06, depth: 0.62 }, this.scene);
+      brancard.material = wood;
+      brancard.parent = root;
+      brancard.position.set(x * 0.64, 0.6, 1.47);
+      brancard.rotation.x = -0.5;
+    }
     const load = new TransformNode(`${name}-chargement`, this.scene);
     load.parent = root;
     for (let i = 0; i < 4; i++) {
@@ -319,25 +343,45 @@ export class VillageLife {
     dt = Math.min(dt, 0.1);
     for (const s of this.sleds.values()) {
       s.t += dt;
-      const travel = Vector3.Distance(s.door, s.out) / 2.2; // 2,2 m/s
+      s.driver ??= this.opts.makeDriver?.(`mineur-traineau-${s.root.name}`);
+      const travel = Vector3.Distance(s.door, s.out) / SLED_SPEED;
       if (s.state === "dedans") {
         s.root.setEnabled(false);
+        s.driver?.root.setEnabled(false);
         if (s.t > 5) { s.state = "sortie"; s.t = 0; s.load.setEnabled(true); s.root.setEnabled(true); }
       } else if (s.state === "sortie" || s.state === "retour") {
         const k = Math.min(1, s.t / travel);
-        const e = k * k * (3 - 2 * k);
+        // Démarrage et arrêt en douceur sur un mètre, vitesse constante entre les deux.
+        const ramp = Math.min(0.5, 1 / Math.max(1, travel * SLED_SPEED));
+        const e = k < ramp ? (k * k) / (2 * ramp * (1 - ramp)) : k > 1 - ramp ? 1 - ((1 - k) * (1 - k)) / (2 * ramp * (1 - ramp)) : (k - ramp / 2) / (1 - ramp);
+        const speed = (k < ramp ? k / ramp : k > 1 - ramp ? (1 - k) / ramp : 1) * SLED_SPEED / (1 - ramp);
         const [a, b] = s.state === "sortie" ? [s.door, s.out] : [s.out, s.door];
         const p = Vector3.Lerp(a, b, e);
         p.y = this.opts.groundHeight(p.x, p.z) ?? p.y;
         s.root.position.copyFrom(p);
         // Il avance toujours l'avant devant (demi-tour au bout).
-        s.root.rotation.y = s.state === "sortie" ? s.heading : s.heading + Math.PI;
+        const heading = s.state === "sortie" ? s.heading : s.heading + Math.PI;
+        s.root.rotation.y = heading;
         s.root.rotation.z = Math.sin(s.t * 9) * 0.015; // cahots
+        if (s.driver) {
+          // Plein, il le pousse par derrière ; vide, il le tire par les brancards, devant.
+          const push = s.state === "sortie";
+          const gap = push ? -PUSH_GAP : PULL_GAP;
+          const dx = Math.sin(heading) * gap, dz = Math.cos(heading) * gap;
+          const at = new Vector3(p.x + dx, p.y, p.z + dz);
+          at.y = this.opts.groundHeight(at.x, at.z) ?? p.y;
+          s.driver.root.setEnabled(true);
+          s.driver.root.position.copyFrom(at);
+          s.driver.root.rotation.y = heading;
+          const clip = push ? "pousser_traineau" : "tirer_traineau";
+          s.driver.play(clip, Math.max(0.35, speed / CLIP_SPEED[clip]));
+        }
         if (k >= 1) {
           if (s.state === "sortie") { s.state = "dehors"; s.t = 0; }
           else { s.state = "dedans"; s.t = 0; }
         }
       } else if (s.state === "dehors") {
+        s.driver?.play("attendre");
         // Déchargement : les cristaux passent sur le tas.
         if (s.t > 1.5 && s.load.isEnabled()) { s.load.setEnabled(false); this.addTo(s.pile); }
         if (s.t > 3.5) { s.state = "retour"; s.t = 0; }
@@ -358,8 +402,8 @@ export class VillageLife {
     return m;
   }
 
-  private crate(): Mesh {
-    const box = CreateBox("caisse", { width: 0.55, height: 0.42, depth: 0.5 }, this.scene);
+  private crate(size = 1): Mesh {
+    const box = CreateBox("caisse", { width: 0.55 * size, height: 0.42 * size, depth: 0.5 * size }, this.scene);
     box.material = this.mat("caisse", "#a0703f");
     box.isPickable = false;
     this.opts.shadows?.addShadowCaster(box);
@@ -373,31 +417,36 @@ export class VillageLife {
     return c;
   }
 
-  /** Objet porté par un villageois. */
+  /** Objet porté par un villageois. Son origine est le point tenu (os « prop » du modèle) :
+   *  centre de l'objet tenu à deux mains, ou poignée de l'arrosoir tenu dans la main droite. */
   makeCarry(what: Carry): TransformNode {
     const node = new TransformNode(`porte-${what}`, this.scene);
     if (what === "caisse") {
-      this.crate().parent = node;
+      this.crate(0.8).parent = node; // 44 cm de large : tient entre les deux mains
     } else if (what === "cristal") {
-      const c = this.crystal(0.3);
+      const c = this.crystal(0.42);
       c.parent = node;
-      c.position.y = 0.1;
     } else if (what === "panier") {
-      const p = CreateCylinder("panier", { diameterTop: 0.5, diameterBottom: 0.36, height: 0.28, tessellation: 10 }, this.scene);
+      const p = CreateCylinder("panier", { diameterTop: 0.44, diameterBottom: 0.32, height: 0.26, tessellation: 10 }, this.scene);
       p.material = this.mat("osier", "#b88a4a");
       p.parent = node;
       const ble = CreateCylinder("recolte", { diameter: 0.44, height: 0.08, tessellation: 10 }, this.scene);
       ble.material = this.mat("ble", "#e2c35a");
       ble.parent = node;
-      ble.position.y = 0.15;
+      ble.position.y = 0.14;
     } else {
-      const corps = CreateCylinder("arrosoir", { diameter: 0.24, height: 0.28, tessellation: 10 }, this.scene);
+      // Tenu par la poignée (l'origine), le corps pend dessous, le bec vers l'avant (+Z).
+      const corps = CreateCylinder("arrosoir", { diameter: 0.24, height: 0.26, tessellation: 10 }, this.scene);
       corps.material = this.mat("zinc", "#8aa0ad");
       corps.parent = node;
-      const bec = CreateCylinder("arrosoir-bec", { diameter: 0.05, height: 0.32, tessellation: 6 }, this.scene);
+      corps.position.y = -0.2;
+      const anse = CreateBox("arrosoir-anse", { width: 0.03, height: 0.03, depth: 0.2 }, this.scene);
+      anse.material = corps.material;
+      anse.parent = node;
+      const bec = CreateCylinder("arrosoir-bec", { diameter: 0.05, height: 0.34, tessellation: 6 }, this.scene);
       bec.material = corps.material;
       bec.parent = node;
-      bec.position.set(0, 0.05, 0.2);
+      bec.position.set(0, -0.17, 0.2);
       bec.rotation.x = Math.PI / 3;
     }
     node.getChildMeshes(false).forEach(m => { m.isPickable = false; this.opts.shadows?.addShadowCaster(m); });

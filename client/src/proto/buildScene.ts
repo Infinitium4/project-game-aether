@@ -665,7 +665,11 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
     makeCarry: what => life.makeCarry(what),
   });
   disposers.push(() => crowd.dispose());
-  const life: VillageLife = new VillageLife(scene, { fleet, groundHeight: (x, z): number | null => crowd.groundHeight(x, z), shadows });
+  const life: VillageLife = new VillageLife(scene, {
+    fleet, shadows,
+    groundHeight: (x, z): number | null => crowd.groundHeight(x, z),
+    makeDriver: name => crowd.puppet(name),
+  });
   disposers.push(() => life.dispose());
   try {
     await crowd.load(ASSET_ROOT + VILLAGER_FILE);
