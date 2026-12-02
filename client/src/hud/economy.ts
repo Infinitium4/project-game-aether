@@ -25,7 +25,13 @@ export const RULES: Record<string, BuildingRules> = {
   "port": { cost: { bois: 400, pierre: 250, cristaux: 100 }, xp: 60, produces: { resource: "pierre", perMinute: 90, storage: 150 } },
   "hotel-de-ville": { cost: { bois: 500, pierre: 400, cristaux: 200 }, xp: 80, addsCapacity: 1500 },
   "canon": { cost: { bois: 150, pierre: 250, cristaux: 50 }, xp: 35 },
+  "tour-archers": { cost: { bois: 220, pierre: 120, cristaux: 30 }, xp: 35 },
+  "mortier": { cost: { bois: 120, pierre: 320, cristaux: 90 }, xp: 45 },
   "caserne": { cost: { bois: 300, pierre: 250, cristaux: 60 }, xp: 50 },
+  "dragonnerie": { cost: { bois: 400, pierre: 350, cristaux: 150 }, xp: 70 },
+  // Exclusifs des Voies : leur ressource (Éther raffiné, Sève d'Aube) est comptée dans proto/voies.ts.
+  "fonderie-ether": { cost: { bois: 300, pierre: 350, cristaux: 120 }, xp: 60 },
+  "arbre-sanctuaire": { cost: { bois: 350, pierre: 250, cristaux: 80 }, xp: 60 },
 };
 
 export const START_STOCK: Stock = { cristaux: 300, bois: 900, pierre: 600 };

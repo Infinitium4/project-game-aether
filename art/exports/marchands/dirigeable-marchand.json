@@ -1,0 +1,12 @@
+{
+  "file": "dirigeable-marchand.glb",
+  "tris": 47407,
+  "size_m": {
+    "length": 20.55,
+    "beam": 15.78,
+    "height": 12.05
+  },
+  "pivot": "au sol, sous le milieu de la nacelle ; proue vers +Z",
+  "source": "\"Airship\" par Shinsin (Sketchfab), licence CC-BY-4.0, fourni par nils ; allégé et recoloré en couleurs par sommet",
+  "blender": "5.3.0"
+}

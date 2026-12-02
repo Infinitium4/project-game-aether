@@ -1,0 +1,47 @@
+{
+  "id": "dragonnerie",
+  "type": "building",
+  "kingdom": "sylvaris",
+  "status": "candidate",
+  "units": "meter",
+  "pivot": "centre de l'empreinte, au sol (porte vers -Y Blender = +Z glTF)",
+  "empreinte_cases": 6,
+  "case_m": 3,
+  "dimensions_m": {
+    "x": 16.72,
+    "y": 16.78,
+    "z": 8.9
+  },
+  "triangles": 3608,
+  "materials": [
+    "MAT_syl_defense_painted"
+  ],
+  "has_COLOR_0": true,
+  "nodes": [
+    "ENVOL",
+    "NID",
+    "PERCHOIR_1",
+    "PERCHOIR_2",
+    "SYL_dragonnerie",
+    "SYL_dragonnerie_cristal"
+  ],
+  "blender": "5.3.0",
+  "generator": "tools/art/build_dragonnerie.py",
+  "credits": "Modèle original (aucun maillage ni texture importé).",
+  "seconds": 0.2,
+  "bytes": 139024,
+  "clips": {
+    "idle": {
+      "frames": 90,
+      "fps": 30,
+      "loop": true,
+      "contenu": "cristal qui flotte et tourne au-dessus du nid"
+    }
+  },
+  "noeuds_code": {
+    "NID": "où l'œuf est posé et où naît le bébé",
+    "PERCHOIR_1": "sommet de la tour (dragon adulte posé)",
+    "PERCHOIR_2": "aire herbeuse au sol (dragon adulte posé)",
+    "ENVOL": "point d'envol devant la façade"
+  }
+}

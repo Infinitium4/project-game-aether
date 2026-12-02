@@ -1,0 +1,24 @@
+{
+  "type": "defense",
+  "kingdom": "sylvaris",
+  "status": "candidate",
+  "units": "meter",
+  "pivot": "centre du socle, au sol (fût au repos vers +Z glTF)",
+  "empreinte_cases": 3,
+  "case_m": 3,
+  "blender": "5.3.0",
+  "noeuds_code": {
+    "TOURELLE": "lacet (axe vertical local)",
+    "CANON_PIVOT": "hausse (axe X local)",
+    "MUZZLE, MUZZLE_2…": "bouches à feu : une salve tire un projectile par fût"
+  },
+  "id": "canon-artillerie",
+  "niveaux": "10",
+  "triangles": 12499,
+  "bytes": 803872,
+  "generator": "tools/art/canon_niveaux/convert_artillerie.py",
+  "credits": "« Naval artillery » par mishdanil (Sketchfab), CC-BY 4.0, modifié",
+  "clips": {
+    "tir": "RECUL (les 4 tubes) recule de 0,6 m"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "id": "templier-secte-x",
+  "family": "personnages",
+  "faction": "secte-x",
+  "source": "future-skins/legendary-knight-breastplate.zip (modèle généré fourni par nils, Trellis 2 / ComfyUI)",
+  "units": "1 unité = 1 m",
+  "height_m": 1.85,
+  "pivot": "entre les pieds, au sol",
+  "forward": "+Z",
+  "triangles": 12582,
+  "textures": "512 px intégrées (couleur, normal, ORM)",
+  "rig": "aucun (statique)",
+  "blender": "5.3.0",
+  "note": "Converti sans Blender (gltf-transform : échelle, pivot, simplification, textures 512)."
+}

@@ -48,7 +48,7 @@ export function TroopsPanel(p: TroopsPanelProps) {
             <i><em style={{ width: `${pct}%` }} /></i>
           </span>
           <span className="ah-army-info">
-            Canons servis : <b>{p.crewed}/{p.cannons}</b> · Escouades en patrouille : <b>{p.squads}</b>
+            Défenses servies : <b>{p.crewed}/{p.cannons}</b> · Escouades en patrouille : <b>{p.squads}</b>
           </span>
         </div>
         <div className="ah-cards">

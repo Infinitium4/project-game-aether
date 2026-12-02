@@ -25,6 +25,15 @@ Depuis la racine : `npm.cmd ci --prefix client`, puis `npm.cmd run dev --prefix 
 - Canon de défense et raid test de la Secte X, avec sons synthétisés.
 - Caserne et trois troupes de Sylvaris, patrouilles en escouade et servants des canons. Essai rapide : ajouter `?troupes=6,2,4` à l’adresse.
 
+## Résumé du soir (1er décembre 2026)
+
+- **Raids pirates de la Secte X** : vagues de navires, PV des bâtiments, ruines réparables, bilan, difficulté (`siege.ts`, `defenses.ts`). Templiers riggés qui sautent des navires et combattent les soldats (`templars.ts`).
+- **Ciel vivant** : navire volant steampunk et dirigeable des marchands (`airships.ts`, `merchants.ts`).
+- **Défenses** : canon à 10 niveaux (bronze 1-4, tourelle 5-9, artillerie navale 10, bouton Améliorer, `?canon=N`), tour d'archers, mortier.
+- **Dragonnerie** : dragons rouge et vert (œuf, bébé, adulte qui vole et défend), `?dragons=1,1`.
+- **Voies d'AEDROMA** (docs : `docs/game-design/factions/`) : jauges Faveur de la Secte / Confiance des créatures, 4 événements, émissaire et Maëlis, scène du Serment, ambiance, sons et HUD par Voie, Éther raffiné / Sève d'Aube, Fonderie d'éther (consomme des cristaux) et Arbre-sanctuaire, Faveurs de la Voie, caserne teintée. Essais : `?serment=1`, `?voie=sceau|pacte|aucune`, `?voies=reset` ; console `__aetherProto.voies`. Tout reste local au navigateur.
+- Crédits des modèles externes : `art/exports/creatures/CREDITS.md`, `art/exports/defenses/CREDITS.md` (à garder avec les fichiers).
+
 ## Limites connues
 
 - La caserne et les troupes ne sont pas sauvegardées : le serveur ne connaît pas encore le bâtiment `caserne` (5 cases) et l’armée reste locale au navigateur.

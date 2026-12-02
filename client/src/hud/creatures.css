@@ -1,0 +1,10 @@
+/* Menu de la Dragonnerie : reprend le menu de la caserne (troops.css). */
+.ah-card-creature-dragon-rouge { --accent: #b8402e; --accent-light: #ffd2c4; }
+.ah-card-creature-dragon-vert { --accent: #2e8a4e; --accent-light: #c8f5d0; }
+.ah-creatures .ah-card-art img { object-fit: contain; }
+.ah-brood .ah-queue-item { width: 6.4em; }
+.ah-brood .ah-queue-item img { width: 3.4em; height: 3.4em; object-fit: contain; }
+.ah-brood .ah-stage-oeuf img { filter: grayscale(.4) brightness(.85) blur(.5px); transform: scale(.7); }
+.ah-brood .ah-stage-bebe img { transform: scale(.8); }
+.ah-stage { font-size: .7em; color: var(--ah-gold-light); text-transform: uppercase; letter-spacing: .05em; }
+.ah-brood small { text-align: center; line-height: 1.1; }

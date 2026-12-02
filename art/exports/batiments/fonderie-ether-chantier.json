@@ -1,0 +1,29 @@
+{
+  "id": "fonderie-ether-chantier",
+  "label": "Chantier de la Fonderie d'éther",
+  "type": "building",
+  "voie": "sceau",
+  "status": "candidate",
+  "units": "meter",
+  "pivot": "centre de l'empreinte, au sol (avant vers -Y Blender = +Z glTF)",
+  "empreinte_cases": 4,
+  "case_m": 3,
+  "dimensions_m": {
+    "x": 10.6,
+    "y": 10.6,
+    "z": 5.7
+  },
+  "triangles": 136,
+  "materials": [
+    "MAT_sceau_bois_brule",
+    "MAT_sceau_fer",
+    "MAT_sceau_obsidienne",
+    "MAT_sceau_pourpre"
+  ],
+  "nodes": [],
+  "blender": "5.3.0",
+  "generator": "tools/art/build_voies.py",
+  "credits": "Modèle original (aucun maillage, texture ni son importé).",
+  "seconds": 0.07,
+  "bytes": 16924
+}

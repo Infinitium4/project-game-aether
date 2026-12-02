@@ -1,0 +1,26 @@
+{
+  "id": "oeuf-dragon-rouge",
+  "type": "prop",
+  "kingdom": "sylvaris",
+  "status": "candidate",
+  "units": "meter",
+  "pivot": "au sol sous l'œuf",
+  "dimensions_m": {
+    "x": 1.28,
+    "y": 1.27,
+    "z": 1.34
+  },
+  "triangles": 324,
+  "materials": [
+    "MAT_syl_defense_painted"
+  ],
+  "has_COLOR_0": true,
+  "nodes": [
+    "SYL_oeuf_dragon_rouge"
+  ],
+  "blender": "5.3.0",
+  "generator": "tools/art/build_dragonnerie.py",
+  "credits": "Modèle original (aucun maillage ni texture importé).",
+  "seconds": 0.1,
+  "bytes": 10540
+}

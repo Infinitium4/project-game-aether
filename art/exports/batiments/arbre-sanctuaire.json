@@ -1,0 +1,35 @@
+{
+  "id": "arbre-sanctuaire",
+  "label": "Arbre-sanctuaire (Voie du Pacte)",
+  "type": "building",
+  "voie": "pacte",
+  "status": "candidate",
+  "units": "meter",
+  "pivot": "centre de l'empreinte, au sol (avant vers -Y Blender = +Z glTF)",
+  "empreinte_cases": 4,
+  "case_m": 3,
+  "dimensions_m": {
+    "x": 11.2,
+    "y": 11.2,
+    "z": 11.65
+  },
+  "triangles": 684,
+  "materials": [
+    "MAT_pacte_cristal",
+    "MAT_pacte_ecorce",
+    "MAT_pacte_feuillage_clair",
+    "MAT_pacte_feuillage_jade",
+    "MAT_pacte_mousse",
+    "MAT_pacte_or",
+    "MAT_pacte_pierre_ivoire",
+    "MAT_pacte_seve"
+  ],
+  "nodes": [
+    "SEVE"
+  ],
+  "blender": "5.3.0",
+  "generator": "tools/art/build_voies.py",
+  "credits": "Modèle original (aucun maillage, texture ni son importé).",
+  "seconds": 0.15,
+  "bytes": 79584
+}

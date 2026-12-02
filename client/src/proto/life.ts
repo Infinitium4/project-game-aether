@@ -17,7 +17,7 @@ import type { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGener
 import type { Scene } from "@babylonjs/core/scene";
 import type { AirshipFleet } from "./airships";
 import type { Footprint } from "./placement";
-import { CLIP_SPEED, type Carry, type Puppet, type Step, type VillagerInfo } from "./villagers";
+import { CLIP_SPEED, type Carry, type Puppet, type Step, type VillagerCrowd, type VillagerInfo } from "./villagers";
 
 /** Places de travail par bâtiment. */
 export const JOBS: Record<string, number> = { ferme: 3, "mine-de-cristal": 2, port: 3, "hotel-de-ville": 1 };
@@ -40,6 +40,8 @@ export interface LifeOptions {
   /** Fabrique le mineur qui pousse le traîneau (undefined tant que le modèle n'est pas chargé). */
   makeDriver?: (name: string) => Puppet | undefined;
   shadows?: ShadowGenerator;
+  /** La foule des villageois (rencontres à deux : on donne aussi un plan à l'autre). */
+  crowd?: VillagerCrowd;
 }
 
 /** Vitesse du traîneau (m/s), celle des clips « pousser » et « tirer ». */
@@ -178,7 +180,40 @@ export class VillageLife {
         case "hotel-de-ville": return [{ k: "go", to: this.door(job) }, { k: "hide", t: rand(10, 25), face: job.node.position }, { k: "wait", t: rand(1, 3) }];
       }
     }
+    // Parfois une petite rencontre : il retrouve quelqu'un et ils bavardent un moment.
+    if (Math.random() < (job ? 0.12 : 0.4)) {
+      const meet = this.meet(v, all);
+      if (meet) return meet;
+    }
     return this.idler();
+  }
+
+  /** Deux villageois se retrouvent à mi-chemin, se saluent, bavardent, puis repartent. */
+  private meet(v: VillagerInfo, all: readonly VillagerInfo[]): Step[] | undefined {
+    const crowd = this.opts.crowd;
+    if (!crowd || v.data.scene) return undefined;
+    const friends = all.filter(o => o !== v && crowd.isFree(o) && Vector3.Distance(o.pos, v.pos) < 25 && Vector3.Distance(o.pos, v.pos) > 2);
+    const f = pick(friends);
+    if (!f) return undefined;
+    const mid = v.pos.add(f.pos).scale(0.5);
+    const u = f.pos.subtract(v.pos); u.y = 0; u.normalize();
+    const mine = crowd.nearestWalkable(mid.subtract(u.scale(0.7)), 0.25);
+    const theirs = crowd.nearestWalkable(mid.add(u.scale(0.7)), 0.25);
+    if (!mine || !theirs) return undefined;
+    const scene = { kind: "rencontre" };
+    v.data.scene = scene; f.data.scene = scene;
+    const talk = rand(5, 10);
+    const part = (me: VillagerInfo, spot: Vector3, other: VillagerInfo, otherSpot: Vector3, first: boolean): Step[] => [
+      { k: "go", to: spot, near: 0.35, max: 25 },
+      { k: "until", fn: () => Vector3.Distance(other.pos, otherSpot) < 0.8, max: 12, face: other.pos },
+      ...(first ? [{ k: "emote", text: Math.random() < 0.5 ? "☺" : "♪", t: 1.8 } as Step] : []),
+      { k: "wait", t: first ? 0.4 : 1.0, face: other.pos },
+      { k: "work", style: "discuter", t: talk, face: other.pos, rate: rand(0.85, 1.15) },
+      { k: "wait", t: rand(0.4, 1.2), face: other.pos },
+      { k: "call", fn: () => { if (me.data.scene === scene) delete me.data.scene; } },
+    ];
+    crowd.setPlan(f, part(f, theirs, v, mine, false));
+    return part(v, mine, f, theirs, true);
   }
 
   /** Dépôt des récoltes : hôtel de ville s'il existe, sinon la porte du bâtiment. */
