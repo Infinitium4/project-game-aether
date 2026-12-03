@@ -6,6 +6,18 @@
 .env
 
 art/
+!art/exports/
+**/*.json.tmp
+_sauvegarde-*
+_restes-*
+_transfert*
+*.tgz
 tools/art/
+!art/exports/
+**/*.json.tmp
+_sauvegarde-*
+_restes-*
+_transfert*
+*.tgz
 **/*.blend
 **/*.blend1

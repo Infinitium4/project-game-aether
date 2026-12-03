@@ -45,6 +45,7 @@ import { CreatureSystem, type CreatureSnapshot } from "./creatures";
 import { createVoiesScene } from "./voiesScene";
 import { voies, VOIES } from "./voies";
 import type { CreatureId, TroopId } from "./catalog";
+import { BUILDING_MAX, levelCap, levelScale, upgradeSeconds } from "./upgrades";
 import { cellKey, erode, footprintAt, Placement, snapToGrid, type Footprint, type Grid, type Slot } from "./placement";
 
 /** Pose envisagée sous le curseur. */
@@ -63,6 +64,8 @@ export interface ProtoCallbacks {
   onReady: () => void;
   onSelectionChange: (id: string | undefined) => void;
   onVillagers: (count: number) => void;
+  /** Pièces gagnées par une vente automatique aux marchands des airs. */
+  onCoins?: (n: number) => void;
   /** HUD : raison de refuser une pose (ressources, bâtisseurs), ou undefined si c'est permis. */
   canBuild?: (typeId: string) => string | undefined;
   /** HUD : chantier lancé par le joueur (le coût est payé à ce moment-là), avec sa pose pour la
@@ -78,6 +81,14 @@ export interface ProtoCallbacks {
   onOpenBarracks?: () => void;
   /** Clic sur un canon : ouvrir son panneau (niveau, bouton Améliorer). */
   onOpenDefense?: (key: string) => void;
+  /** Clic sur un autre bâtiment terminé : panneau de niveau (bouton Améliorer). */
+  onOpenBuilding?: (key: string) => void;
+  /** Niveau d'un bâtiment (amélioration finie, ou bâtiment rechargé au-dessus du niveau 1). */
+  onLevel?: (key: string, typeId: string, level: number) => void;
+  /** Fin d'un raid (victoire ou défaite). */
+  onRaidEnd?: (victory: boolean) => void;
+  /** Tutoriel : les survivants ont débarqué du dirigeable. */
+  onSurvivors?: () => void;
   /** Élevage : Dragonneries, œufs, bébés et créatures adultes (creatures.ts). */
   onCreatures?: (s: CreatureSnapshot) => void;
   /** Clic sur une Dragonnerie terminée : ouvrir son menu d'élevage. */
@@ -130,10 +141,26 @@ export interface ProtoController {
   upgradeRefusal: (key: string) => string | undefined;
   /** Améliorations en cours (elles occupent un bâtisseur). */
   upgradingCount: () => number;
+  /** Bâtiment (hors canon) : type, niveau, plafond et amélioration en cours. */
+  buildingInfo: (key: string) => { key: string; typeId: string; level: number; cap: number; upgrading?: { to: number; left: number; total: number } } | undefined;
+  /** Raison de refuser l'amélioration d'un bâtiment (hors coût et bâtisseurs), ou undefined. */
+  levelRefusal: (key: string) => string | undefined;
+  /** Lance l'amélioration d'un bâtiment (coût payé par le HUD avant) ; raison du refus ou undefined. */
+  upgradeBuilding: (key: string) => string | undefined;
   /** Essai : affiche un canon (ou tous, key undefined) directement à ce niveau, sans payer. */
   previewLevel: (key: string | undefined, level: number) => void;
   /** Position à l'écran (pixels CSS) d'un point du monde ; visible = devant la caméra. */
   project: (x: number, y: number, z: number) => { x: number; y: number; visible: boolean };
+  /** Tutoriel : glisse doucement la caméra vers ce point / ce zoom. */
+  cameraTo: (goal: { x?: number; z?: number; radius?: number; snap?: boolean }) => void;
+  /** Tutoriel : plan large qui tourne lentement autour de l'île. */
+  cinematic: (on: boolean) => void;
+  /** Tutoriel : le dirigeable de la flotte arrive et des survivants en débarquent. */
+  survivorsArrive: () => void;
+  /** Tutoriel : un petit raid d'un seul navire, facile. */
+  tutorialRaid: () => void;
+  /** Raids automatiques (coupés pendant le tutoriel). */
+  setAutoRaids: (on: boolean) => void;
   dispose: () => void;
 }
 
@@ -241,6 +268,23 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
     const d = Math.hypot(dx, dz);
     if (d > panArea.r) camera.target.set(panArea.x + dx * panArea.r / d, 0, panArea.z + dz * panArea.r / d);
     else if (t.y !== 0) camera.target.y = 0;
+  });
+
+  // Caméra guidée du tutoriel : glissement vers un but et rotation lente.
+  let camGoal: { x?: number; z?: number; radius?: number; snap?: boolean } | undefined;
+  let orbiting = false;
+  scene.onBeforeRenderObservable.add(() => {
+    const dt = Math.min(engine.getDeltaTime(), 50) / 1000;
+    if (orbiting) camera.alpha += dt * 0.1;
+    if (!camGoal) return;
+    const k = 1 - Math.exp(-dt * 2.2);
+    const g = camGoal;
+    if (g.x !== undefined) camera.target.x += (g.x - camera.target.x) * k;
+    if (g.z !== undefined) camera.target.z += (g.z - camera.target.z) * k;
+    if (g.radius !== undefined) camera.radius += (g.radius - camera.radius) * k;
+    const far = Math.abs((g.x ?? camera.target.x) - camera.target.x) + Math.abs((g.z ?? camera.target.z) - camera.target.z)
+      + Math.abs((g.radius ?? camera.radius) - camera.radius);
+    if (far < 0.3) camGoal = undefined;
   });
 
   const sky = new HemisphericLight("ciel", new Vector3(0.2, 1, -0.3), scene);
@@ -409,7 +453,7 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
     // Templiers de la Secte X : ils sautent des navires sur l'île (templars.ts).
     onLeap: from => templars?.leap(from) ?? false,
     groundEnemies: () => templars?.count ?? 0,
-    onRaidEnd: () => templars?.recall(),
+    onRaidEnd: victory => { templars?.recall(); cb.onRaidEnd?.(victory); },
     extraDefenders: () => creatures?.adults ?? 0,
     reloadFactor: () => voies.reloadFactor(),
   });
@@ -423,6 +467,11 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
     port: () => fleet.firstPort(),
     raiding: () => defenses.raiding,
     onStatus: text => cb.onStatus(text),
+    onSale: withPort => {
+      const coins = withPort ? MERCHANTS.saleWithPort : MERCHANTS.sale;
+      cb.onCoins?.(coins);
+      cb.onStatus(`Vente aux marchands des airs : +${coins} pièces${withPort ? "" : " (construis un port aérien pour vendre plus)"}.`);
+    },
   });
   disposers.push(() => merchant.dispose());
   void template(MERCHANTS.file).then(c => merchant.useModel(c))
@@ -594,6 +643,44 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
     }, Math.max(0, ms));
     timers.add(timer);
   }
+  /** Niveau de l'Hôtel de ville le plus haut (0 s'il n'y en a pas). */
+  const buildingLevel = (key: string) => levelRecords[key]?.l ?? 1;
+  const hotelLevel = () => Math.max(0, ...[...kinds].filter(([, t]) => t === "hotel-de-ville").map(([k]) => buildingLevel(k)));
+  /** Bâtiment amélioré : un peu plus grand. */
+  const applyLevel = (node: TransformNode, level: number) => node.scaling.setAll(levelScale(level));
+  /** Amélioration d'un bâtiment (hors canon) : l'échafaudage du chantier l'entoure pendant `ms`. */
+  async function startLevelUpgrade(key: string, to: number, ms: number, total: number) {
+    const node = placed.get(key);
+    const typeId = kinds.get(key);
+    const type = BUILDINGS.find(b => b.id === typeId);
+    const c = poses.get(key);
+    if (!node || !type || !c) return;
+    upgrades.set(key, { to, until: Date.now() + ms, total });
+    const site = await spawn(type.siteFile, `amelioration-${key}-n${to}`);
+    if (placed.get(key) !== node || node.isDisposed()) { site.dispose(); upgrades.delete(key); return; }
+    site.position.copyFrom(c.pos);
+    site.rotation.y = c.angle;
+    site.scaling.setAll(levelScale(to) * 1.08);
+    meshesOf(site).forEach(m => { m.isPickable = false; });
+    popIn(site, 600, false);
+    const effects = siteEffects(c, ms);
+    const timer = window.setTimeout(() => {
+      timers.delete(timer);
+      site.dispose();
+      if (placed.get(key) !== node) return;
+      upgrades.delete(key);
+      levelRecords[key] = { l: to };
+      saveLevels();
+      applyLevel(node, to);
+      popIn(node, 550, true);
+      defenses.fx.buildDone(effects.center, effects.r, node.getHierarchyBoundingVectors(true).max.y - c.pos.y);
+      defenses.sfx.built(effects.center);
+      cb.onLevel?.(key, type.id, to);
+      cb.onStatus(`${type.label} : niveau ${to} atteint.`);
+      defenses.sfx.fanfare();
+    }, Math.max(0, ms));
+    timers.add(timer);
+  }
   /** Type de chaque bâtiment terminé (rondes des gardes, port des aéronautes). */
   const kinds = new Map<string, string>();
   /** Emprise au sol des bâtiments posés, que les villageois contournent. */
@@ -612,12 +699,44 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
   const timers = new Set<number>();
   disposers.push(() => timers.forEach(t => window.clearTimeout(t)));
 
-  async function build(type: BuildingType, c: Candidate, key: string, delayMs = BUILD_SECONDS * 1000) {
+  /** Le modèle pousse du sol (échafaudage) ou rebondit (bâtiment fini) : petite animation d'échelle. */
+  function popIn(node: TransformNode, ms: number, bounce: boolean) {
+    const end = node.scaling.clone();
+    const t0 = performance.now();
+    node.scaling.set(end.x * (bounce ? 0.85 : 1), end.y * (bounce ? 0.85 : 0.05), end.z * (bounce ? 0.85 : 1));
+    const obs = scene.onBeforeRenderObservable.add(() => {
+      if (node.isDisposed()) { scene.onBeforeRenderObservable.remove(obs); return; }
+      const k = Math.min(1, (performance.now() - t0) / ms);
+      const e = bounce ? 1 + 0.15 * Math.sin(k * Math.PI) * (1 - k) - 0.15 * (1 - k) * (1 - k) : 1 - (1 - k) ** 3;
+      if (bounce) node.scaling.set(end.x * e, end.y * e, end.z * e);
+      else node.scaling.set(end.x, end.y * Math.max(0.05, e), end.z);
+      if (k >= 1) { node.scaling.copyFrom(end); scene.onBeforeRenderObservable.remove(obs); }
+    });
+  }
+  /** Effets d'un chantier : poussière à la pose, coups de marteau pendant, éclats à la fin (fx.ts, sfx.ts). */
+  function siteEffects(c: Candidate, ms: number) {
+    const center = new Vector3(c.fp.x, c.pos.y, c.fp.z);
+    const r = Math.max(c.fp.hw, c.fp.hd);
+    defenses.fx.buildStart(center, r);
+    defenses.sfx.hammer(center);
+    const id = window.setInterval(() => {
+      defenses.fx.buildWork(center, r);
+      if (Math.random() < 0.6) defenses.sfx.hammer(center);
+    }, 650);
+    timers.add(id);
+    const stop = window.setTimeout(() => { window.clearInterval(id); timers.delete(id); timers.delete(stop); }, Math.max(0, ms - 100));
+    timers.add(stop);
+    return { center, r };
+  }
+
+  async function build(type: BuildingType, c: Candidate, key: string, delayMs = BUILD_SECONDS * 1000, showy = true) {
     const where = c.slotId ?? "l'île";
     poses.set(key, c);
     const site = await spawn(type.siteFile, `chantier-${key}`);
     site.position.copyFrom(c.pos);
     site.rotation.y = c.angle;
+    const effects = showy && delayMs > 0 ? siteEffects(c, delayMs) : undefined;
+    if (effects) popIn(site, 600, false);
     meshesOf(site).forEach(m => { m.isPickable = false; shadows.addShadowCaster(m); });
     placed.set(key, site);
     obstacles.set(key, { x: c.fp.x, z: c.fp.z, r: Math.max(c.fp.hw, c.fp.hd) * 0.85 });
@@ -639,6 +758,11 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
       placed.set(key, done);
       site.dispose();
       setBlockers(key, done);
+      if (effects) {
+        popIn(done, 550, true);
+        defenses.fx.buildDone(effects.center, effects.r, done.getHierarchyBoundingVectors(true).max.y - c.pos.y);
+        defenses.sfx.built(effects.center);
+      }
       cb.onStatus(`${type.label} terminée.`);
       if (type.id === "port") {
         const docks = fleet.addPort(key, done, islandCenter);
@@ -675,6 +799,16 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
       life.add({ key, type: type.id, node: done, fp: c.fp, angle: c.angle, y: c.pos.y });
       const top = done.getHierarchyBoundingVectors(true);
       cb.onBuildFinished?.(key, type.id, { x: done.position.x, y: top.max.y, z: done.position.z });
+      // Niveau gardé (bâtiment rechargé), et amélioration finie ou encore en cours.
+      const rec = type.id === "canon" ? undefined : levelRecords[key];
+      if (rec) {
+        if (rec.to && (rec.until ?? 0) <= Date.now()) { levelRecords[key] = { l: rec.to }; saveLevels(); }
+        const lvl = levelRecords[key].l;
+        applyLevel(done, lvl);
+        if (lvl > 1) cb.onLevel?.(key, type.id, lvl);
+        const again = levelRecords[key];
+        if (again.to && (again.until ?? 0) > Date.now()) void startLevelUpgrade(key, again.to, again.until! - Date.now(), again.total ?? upgradeSeconds(again.to));
+      }
       if (type.id === "maison") {
         const room = Math.max(0, VILLAGERS.max - crowd.count);
         crowd.spawn(Math.min(VILLAGERS.perHouse, room), done.position);
@@ -890,13 +1024,13 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
       let hit: [string, string] | undefined, best = Infinity;
       if (p) for (const [k, t] of kinds) {
         const o = obstacles.get(k);
-        if (!o || (t !== "caserne" && t !== "canon" && t !== "dragonnerie")) continue;
+        if (!o) continue;
         const d = Math.hypot(p.x - o.x, p.z - o.z);
         if (d < o.r + 1 && d < best) { hit = [k, t]; best = d; }
       }
-      if (hit?.[1] === "caserne") cb.onOpenBarracks?.();
-      if (hit?.[1] === "dragonnerie") cb.onOpenDragonry?.();
+      // Caserne et Dragonnerie : leur menu reste sur les boutons du HUD ; le clic ouvre le panneau de niveau.
       if (hit?.[1] === "canon") cb.onOpenDefense?.(hit[0]);
+      else if (hit) cb.onOpenBuilding?.(hit[0]);
       return;
     }
     if (button !== 0 || !selected || placing) return;
@@ -1085,8 +1219,10 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
     // Essai : ?troupes=3,2,2 (terre, mer/air, garde) donne des troupes déjà formées.
     const asked = new URLSearchParams(window.location.search).get("troupes");
     if (!asked || signal.aborted) return;
-    const [t = 0, c = 0, p = 0] = asked.split(",").map(n => Math.min(20, Math.max(0, Number(n) || 0)));
+    const [t = 0, c = 0, p = 0, te = 0, g = 0] = asked.split(",").map(n => Math.min(20, Math.max(0, Number(n) || 0)));
     troops.grant("terre", t); troops.grant("ciel", c); troops.grant("police", p);
+    // Essai des unités de Voie : ?troupes=3,2,4,2,2 (4e = Templiers d'élite, 5e = Gardiens du Sanctuaire).
+    troops.grant("templier", te); troops.grant("gardien", g);
   }).catch(e => console.warn("Troupes indisponibles :", e));
   cb.onTroops?.(troops.snapshot());
 
@@ -1114,6 +1250,15 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
   creatures = new CreatureSystem(scene, {
     template, shadows, fx: defenses.fx, sfx: defenses.sfx,
     raiders: () => defenses.liveRaiders(),
+    onBreath: from => {
+      // Pacte : le souffle du dragon soigne aussi les bâtiments proches (lueurs vertes et dorées).
+      if (voies.state.voie === "pacte") {
+        for (const p of siege.healNear(from, VOIES.dragonPactRadius, VOIES.dragonPactHeal))
+          for (let i = 0; i < 4; i++) defenses.fx.puff({ pos: p.add(new Vector3(Math.random() * 4 - 2, 1 + Math.random() * 3, Math.random() * 4 - 2)),
+            vel: new Vector3(0, 1.5, 0), size: [0.6, 1.4], life: 1.3, color: ["#c8ffb0", "#ffe08a"], additive: true });
+      }
+      return voies.dragonBreath();
+    },
     onStatus: text => cb.onStatus(text),
     onChange: snap => cb.onCreatures?.(snap),
   });
@@ -1155,6 +1300,32 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
 
   const controller: ProtoController = {
     select: id => { void select(id); },
+    cameraTo: goal => {
+      if (!goal.snap) { camGoal = goal; return; }
+      if (goal.x !== undefined) camera.target.x = goal.x;
+      if (goal.z !== undefined) camera.target.z = goal.z;
+      if (goal.radius !== undefined) camera.radius = Math.min(goal.radius, camera.upperRadiusLimit ?? goal.radius);
+    },
+    cinematic: on => { orbiting = on; },
+    survivorsArrive() {
+      merchant.callNow(true);
+      const started = Date.now();
+      const id = window.setInterval(() => {
+        const at = merchant.hoverPoint;
+        if (merchant.state !== "hovering" && Date.now() - started < 30000) return;
+        window.clearInterval(id);
+        // Ils descendent par une échelle de corde et marchent vers le centre de l'île.
+        const c = new Vector3(panArea.x, 0, panArea.z);
+        const near = at ? c.add(at.subtract(c).scale(0.55)) : c;
+        near.y = 0;
+        crowd.spawn(Math.min(4, Math.max(0, VILLAGERS.max - crowd.count)), near, [2, 5]);
+        cb.onVillagers(crowd.count);
+        cb.onSurvivors?.();
+      }, 500);
+      timers.add(id);
+    },
+    tutorialRaid: () => defenses.raidTutorial(),
+    setAutoRaids: on => { defenses.autoRaids = on; },
     defenseInfo(key) {
       if (kinds.get(key) !== "canon" || !placed.has(key)) return undefined;
       const now = levelOf(key);
@@ -1169,6 +1340,8 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
       if (kinds.get(key) !== "canon" || !placed.has(key)) return "Ce canon n'est pas encore construit.";
       if (upgrades.has(key)) return "Amélioration déjà en cours.";
       if (levelOf(key) >= CANNON_MAX_LEVEL) return "Niveau maximum atteint.";
+      if (levelOf(key) >= levelCap("canon", hotelLevel(), CANNON_MAX_LEVEL))
+        return `Améliore d'abord l'Hôtel de ville (niveau ${Math.ceil((levelOf(key) + 1) / 2)} requis).`;
       if (!siege.alive(key)) return "Canon en ruines : répare-le d'abord.";
       return undefined;
     },
@@ -1184,6 +1357,35 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
       return undefined;
     },
     upgradingCount: () => upgrades.size,
+    buildingInfo(key) {
+      const typeId = kinds.get(key);
+      if (!typeId || typeId === "canon" || !placed.has(key)) return undefined;
+      const up = upgrades.get(key);
+      return { key, typeId, level: buildingLevel(key), cap: levelCap(typeId, hotelLevel()),
+        upgrading: up && { to: up.to, left: Math.max(0, (up.until - Date.now()) / 1000), total: up.total } };
+    },
+    levelRefusal(key) {
+      const typeId = kinds.get(key);
+      if (!typeId || !placed.has(key)) return "Ce bâtiment n'est pas encore construit.";
+      if (upgrades.has(key)) return "Amélioration déjà en cours.";
+      const now = buildingLevel(key);
+      if (now >= BUILDING_MAX) return "Niveau maximum atteint.";
+      if (now >= levelCap(typeId, hotelLevel())) return hotelLevel() === 0
+        ? "Construis d'abord un Hôtel de ville." : `Améliore d'abord l'Hôtel de ville au niveau ${now + 1}.`;
+      if (!siege.alive(key) && typeId !== "port") return "Bâtiment en ruines : répare-le d'abord.";
+      return undefined;
+    },
+    upgradeBuilding(key) {
+      const refused = this.levelRefusal(key);
+      if (refused) return refused;
+      const to = buildingLevel(key) + 1;
+      const seconds = upgradeSeconds(to);
+      levelRecords[key] = { l: to - 1, to, until: Date.now() + seconds * 1000, total: seconds };
+      saveLevels();
+      void startLevelUpgrade(key, to, seconds * 1000, seconds);
+      cb.onStatus(`Amélioration vers le niveau ${to} : ${seconds} s de chantier.`);
+      return undefined;
+    },
     previewLevel(key, level) {
       const keys = key ? [key] : [...kinds].filter(([, t]) => t === "canon").map(([k]) => k);
       const lvl = cannonLevel(level);
@@ -1209,7 +1411,7 @@ export async function createBuildScene(canvas: HTMLCanvasElement, cb: ProtoCallb
         const c: Candidate = { pos: new Vector3(b.x, b.y, b.z), angle: b.angle, fp: b.footprint, slotId: b.slotId, ok: true };
         persistent.add(b.id);
         cb.onRestoreStarted?.(b.id, type.id);
-        void build(type, c, b.id, Math.max(0, b.remainingMs));
+        void build(type, c, b.id, Math.max(0, b.remainingMs), false);
         restored++;
       }
       cb.onPlacedCount(placement.count, 0);

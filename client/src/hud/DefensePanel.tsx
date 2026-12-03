@@ -6,6 +6,8 @@ import "./defense.css";
 export interface DefenseStat { label: string; now: string; next?: string }
 
 export interface DefensePanelProps {
+  /** Nom du bâtiment (par défaut : Canon de défense). */
+  title?: string;
   icon: string;
   level: number;
   max: number;
@@ -32,9 +34,9 @@ export function DefensePanel(p: DefensePanelProps) {
   return (
     <>
       <div className="ah-backdrop" onClick={p.onClose} />
-      <section className="ah-shop-panel ah-defense" aria-label="Canon de défense">
+      <section className="ah-shop-panel ah-defense" aria-label={p.title ?? "Canon de défense"}>
         <header>
-          <h2 className="ah-outline">Canon de défense · Niveau {p.level}</h2>
+          <h2 className="ah-outline">{p.title ?? "Canon de défense"} · Niveau {p.level}</h2>
           <button className="ah-close" aria-label="Fermer" onClick={p.onClose}><Icon name="close" /></button>
         </header>
         <div className="ah-defense-body">

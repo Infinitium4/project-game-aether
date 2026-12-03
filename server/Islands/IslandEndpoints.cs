@@ -34,6 +34,11 @@ public static class IslandEndpoints
             app.MapPost("/api/island/buildings", () => Results.Problem("Sauvegarde indisponible.", statusCode: 503));
             app.MapPost("/api/island/buildings/{id:guid}/harvest", () => Results.Problem("Sauvegarde indisponible.", statusCode: 503));
             app.MapDelete("/api/island/buildings", () => Results.Problem("Sauvegarde indisponible.", statusCode: 503));
+            app.MapGet("/api/island/save", () => Results.Problem("Sauvegarde indisponible.", statusCode: 503));
+            app.MapPut("/api/island/save", () => Results.Problem("Sauvegarde indisponible.", statusCode: 503));
+            app.MapPut("/api/island/name", () => Results.Problem("Sauvegarde indisponible.", statusCode: 503));
+            app.MapGet("/api/island/players", () => Results.Problem("Sauvegarde indisponible.", statusCode: 503));
+            app.MapGet("/api/island/players/{id:guid}", () => Results.Problem("Sauvegarde indisponible.", statusCode: 503));
             return;
         }
 
@@ -133,6 +138,94 @@ public static class IslandEndpoints
             await transaction.CommitAsync(token);
             return Results.NoContent();
         });
+
+        // Sauvegarde complète de la partie (voir PlayerSave). Le cookie du joueur est créé à la lecture.
+        app.MapGet("/api/island/save", async (HttpContext http, AetherDbContext db, CancellationToken token) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            var player = ReadPlayer(http) ?? CreatePlayer(http);
+            var save = await db.Saves.AsNoTracking().SingleOrDefaultAsync(s => s.PlayerId == player, token);
+            return save is null
+                ? Results.Ok(new { data = (string?)null, stamp = 0L, publicId = (Guid?)null, name = (string?)null })
+                : Results.Ok(new { data = save.Data, stamp = save.Stamp, publicId = (Guid?)save.PublicId, name = save.Name });
+        });
+
+        app.MapPut("/api/island/save", async (SaveRequest request, HttpContext http, AetherDbContext db, CancellationToken token) =>
+        {
+            var player = ReadPlayer(http);
+            if (player is null) return Results.Problem("Ouvre ton île avant de sauvegarder.", statusCode: 401);
+            if (request.Data is null || request.Data.Length > PlayerSave.MaxLength || request.Stamp is null or < 0)
+                return Results.BadRequest();
+            int? level;
+            try
+            {
+                using var json = System.Text.Json.JsonDocument.Parse(request.Data);
+                if (json.RootElement.ValueKind != System.Text.Json.JsonValueKind.Object) return Results.BadRequest();
+                level = ReadLevel(json.RootElement);
+            }
+            catch (System.Text.Json.JsonException) { return Results.BadRequest(); }
+
+            await using var transaction = await db.Database.BeginTransactionAsync(token);
+            await LockPlayer(db, player.Value, token);
+            var save = await db.Saves.SingleOrDefaultAsync(s => s.PlayerId == player, token);
+            if (save is null) db.Saves.Add(save = new PlayerSave { PlayerId = player.Value });
+            // Une sauvegarde plus ancienne (autre onglet en retard) n'écrase pas la plus récente.
+            if (request.Stamp.Value >= save.Stamp)
+            {
+                save.Data = request.Data;
+                save.Stamp = request.Stamp.Value;
+                save.UpdatedAt = Now();
+                if (level is not null) save.Level = level.Value;
+                await db.SaveChangesAsync(token);
+            }
+            await transaction.CommitAsync(token);
+            return Results.Ok(new { stamp = save.Stamp, publicId = save.PublicId, name = save.Name });
+        });
+
+        app.MapPut("/api/island/name", async (NameRequest request, HttpContext http, AetherDbContext db, CancellationToken token) =>
+        {
+            var player = ReadPlayer(http);
+            if (player is null) return Results.Problem("Ouvre ton île avant de choisir un nom.", statusCode: 401);
+            var name = string.Join(' ', (request.Name ?? "").Split(default(char[]), StringSplitOptions.RemoveEmptyEntries));
+            if (name.Length is < 2 or > PlayerSave.MaxNameLength || name.Any(char.IsControl))
+                return Results.Problem($"Le nom doit faire de 2 à {PlayerSave.MaxNameLength} caractères.", statusCode: 400);
+            await using var transaction = await db.Database.BeginTransactionAsync(token);
+            await LockPlayer(db, player.Value, token);
+            var save = await db.Saves.SingleOrDefaultAsync(s => s.PlayerId == player, token);
+            if (save is null) db.Saves.Add(save = new PlayerSave { PlayerId = player.Value, UpdatedAt = Now() });
+            save.Name = name;
+            await db.SaveChangesAsync(token);
+            await transaction.CommitAsync(token);
+            return Results.Ok(new { name, publicId = save.PublicId });
+        });
+
+        // Îles des autres joueurs : la liste, puis la visite d'une île (lecture seule, sans le cookie secret).
+        app.MapGet("/api/island/players", async (HttpContext http, AetherDbContext db, CancellationToken token) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            var player = ReadPlayer(http);
+            var players = await db.Saves.AsNoTracking().OrderByDescending(s => s.UpdatedAt).Take(50)
+                .Select(s => new { id = s.PublicId, name = s.Name, level = s.Level, updatedAt = s.UpdatedAt, me = s.PlayerId == player })
+                .ToListAsync(token);
+            return Results.Ok(new { players });
+        });
+
+        app.MapGet("/api/island/players/{id:guid}", async (
+            Guid id, HttpContext http, AetherDbContext db, MineProduction mineProduction, CancellationToken token) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            var save = await db.Saves.AsNoTracking().SingleOrDefaultAsync(s => s.PublicId == id, token);
+            if (save is null) return Results.NotFound();
+            var buildings = await db.Buildings.AsNoTracking().Where(b => b.PlayerId == save.PlayerId)
+                .OrderBy(b => b.ReadyAt).ThenBy(b => b.Id).ToListAsync(token);
+            var serverTime = Now();
+            return Results.Ok(new
+            {
+                name = save.Name, level = save.Level, data = save.Data,
+                buildings = buildings.Select(State), serverTime,
+                economy = await Economy(db, save.PlayerId, mineProduction, serverTime, token),
+            });
+        });
     }
 
     /// <summary>Message d'erreur si la demande est invalide, sinon null.</summary>
@@ -219,6 +312,24 @@ public static class IslandEndpoints
     }
 
     private sealed record HarvestRequest(long? Version);
+    private sealed record SaveRequest(string? Data, long? Stamp);
+    private sealed record NameRequest(string? Name);
+
+    /// <summary>Niveau du joueur dans la sauvegarde (clé « aether-partie-v1 », champ economy.level), ou null.</summary>
+    private static int? ReadLevel(System.Text.Json.JsonElement data)
+    {
+        if (!data.TryGetProperty("aether-partie-v1", out var raw) || raw.ValueKind != System.Text.Json.JsonValueKind.String) return null;
+        try
+        {
+            using var partie = System.Text.Json.JsonDocument.Parse(raw.GetString()!);
+            return partie.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object
+                && partie.RootElement.TryGetProperty("economy", out var economy)
+                && economy.ValueKind == System.Text.Json.JsonValueKind.Object
+                && economy.TryGetProperty("level", out var level) && level.TryGetInt32(out var value)
+                ? Math.Clamp(value, 1, 999) : null;
+        }
+        catch (System.Text.Json.JsonException) { return null; }
+    }
     private sealed record MineState(Guid Id, int Stored, long Version);
     private sealed record EconomyState(long Balance, int PerHour, int Capacity, MineState[] Mines);
 

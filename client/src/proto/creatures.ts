@@ -94,6 +94,8 @@ export interface CreatureOptions {
   sfx: DefenseSfx;
   /** Navires de raid à portée (defenses.liveRaiders). */
   raiders: () => { position: Vector3; hit: (damage: number) => void }[];
+  /** Effet de la Voie à chaque souffle (position du dragon) ; renvoie le facteur de dégâts. */
+  onBreath?: (from: Vector3) => number;
   onStatus: (text: string) => void;
   onChange: (s: CreatureSnapshot) => void;
 }
@@ -504,7 +506,7 @@ export class CreatureSystem {
     window.setTimeout(() => {
       if (!this.list.includes(c)) return;
       this.opt.fx.explosion(target.position.add(new Vector3(0, 2, 0)), false);
-      target.hit(c.type.damage);
+      target.hit(c.type.damage * (this.opt.onBreath?.(c.pos) ?? 1));
     }, travel * 1000);
   }
 

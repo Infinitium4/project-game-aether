@@ -122,8 +122,9 @@
 }
 @keyframes ah-sheen { 0%, 70% { left: -3em; } 100% { left: 110%; } }
 .ah-res-cristaux .ah-res-track i { background: linear-gradient(#c9fffa, var(--ah-turquoise) 45%, #11847e); }
-.ah-res-bois .ah-res-track i { background: linear-gradient(#ffd9a0, #d18a40 45%, #7a4a22); }
-.ah-res-pierre .ah-res-track i { background: linear-gradient(#f2f0fa, #b0a9cf 45%, #615a86); }
+.ah-res-bois .ah-res-track i { background: linear-gradient(#ffd0f0, #e43fb0 45%, #7a1860); } /* Élixir */
+.ah-res-pierre .ah-res-track i { background: linear-gradient(#fff2b0, #ffc928 45%, #9a6a08); } /* Pièces */
+.ah-res-gemmes .ah-res-track i { background: linear-gradient(#d0ffe0, #3ee07a 45%, #0d6a30); }
 .ah-res-full .ah-res-track i { animation: ah-glow 1.4s ease-in-out infinite; }
 @keyframes ah-glow { 50% { filter: brightness(1.25) saturate(1.2); } }
 .ah-res-track span { position: absolute; right: 2.1em; top: 0; font-size: 1.32em; line-height: 1.5; color: #fff; }
@@ -132,8 +133,9 @@
   box-shadow: 0 0 0 .16em var(--ah-gold), 0 0 0 .3em var(--ah-ink), 0 .3em 0 .3em rgba(0, 0, 0, .35), inset 0 .2em 0 rgba(255, 255, 255, .35);
 }
 .ah-res-cristaux .ah-res-medal { background: radial-gradient(circle at 40% 30%, #e6fffd, #7fe3db 50%, #1a8f88); }
-.ah-res-bois .ah-res-medal { background: radial-gradient(circle at 40% 30%, #fff1d6, #e7b06c 50%, #8a5426); }
-.ah-res-pierre .ah-res-medal { background: radial-gradient(circle at 40% 30%, #ffffff, #c9c4de 50%, #6b6491); }
+.ah-res-bois .ah-res-medal { background: radial-gradient(circle at 40% 30%, #fff0fa, #f08ad0 50%, #8a2468); }
+.ah-res-pierre .ah-res-medal { background: radial-gradient(circle at 40% 30%, #fffbe0, #ffd34d 50%, #9a6a08); }
+.ah-res-gemmes .ah-res-medal { background: radial-gradient(circle at 40% 30%, #f0fff4, #7ef0a8 50%, #127a3a); }
 .ah-res-medal img { width: 118%; height: 118%; object-fit: contain; filter: drop-shadow(0 .14em 0 rgba(0, 0, 0, .45)); }
 
 /* ── Boutons ronds (raccourcis, outils) ───────────────────────────────────────────────────── */

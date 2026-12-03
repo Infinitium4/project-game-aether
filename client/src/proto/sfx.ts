@@ -567,6 +567,45 @@ export class DefenseSfx {
     groan.stop(t + 0.9);
   }
 
+  /** Chantier : quelques coups de marteau sur du bois. */
+  hammer(at?: Pos) {
+    const v = this.voice(at, 0.35, 0.6);
+    if (!v) return;
+    const { ctx, out, t } = v;
+    const hits = 2 + Math.floor(Math.random() * 3);
+    for (let i = 0; i < hits; i++) {
+      const tt = t + i * (0.16 + Math.random() * 0.08);
+      const s = this.noise(ctx, tt, 0.03);
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.Q.value = 6;
+      bp.frequency.value = 1500 + Math.random() * 700;
+      s.connect(bp).connect(this.env(ctx, tt, 0.6, 0.001, 0.06)).connect(out);
+      const knock = ctx.createOscillator();
+      knock.frequency.setValueAtTime(190 + Math.random() * 40, tt);
+      knock.frequency.exponentialRampToValueAtTime(90, tt + 0.08);
+      knock.connect(this.env(ctx, tt, 0.4, 0.002, 0.1)).connect(out);
+      knock.start(tt);
+      knock.stop(tt + 0.15);
+    }
+  }
+
+  /** Fin de chantier : carillon clair qui monte. */
+  built(at?: Pos) {
+    const v = this.voice(at, 0.16, 0.8);
+    if (!v) return;
+    const { ctx, out, t } = v;
+    [784, 988, 1175, 1568].forEach((f, i) => {
+      const o = ctx.createOscillator();
+      o.type = "sine";
+      o.frequency.value = f;
+      const tt = t + i * 0.07;
+      o.connect(this.env(ctx, tt, 0.5, 0.005, 0.9)).connect(out);
+      o.start(tt);
+      o.stop(tt + 1);
+    });
+  }
+
   /** Effondrement d'un bâtiment : grondement long, chute de gravats, craquements. */
   collapse(at?: Pos) {
     const v = this.voice(at, 1.2, 1.2);

@@ -1,3 +1,4 @@
+import "./progression"; // nouvelle partie : efface l'ancien état avant de le lire
 // Voies d'AEDROMA, première tranche jouable : le Penchant (Faveur de la Secte, Confiance des
 // créatures), quatre petits événements à choix, l'arrivée des deux visiteurs (la Voix du Sceau au
 // port, Maëlis la Dernière Chanteuse), la scène du Serment, puis la Voie choisie : ressource propre
@@ -42,6 +43,12 @@ export const VOIES = {
   sapDragonBonus: 1.5,
   /** Pacte : régénération des bâtiments pendant un raid (fraction de la vitesse de réparation d'après-raid). */
   regenDuringRaid: 0.15,
+  /** Dragons du Sceau (Fosse de dressage) : souffle plus fort, mais chaque souffle ajoute de la Souillure. */
+  dragonSealDamage: 1.5,
+  dragonTaintPerBreath: 0.4,
+  /** Dragons du Pacte (Sanctuaire) : chaque souffle soigne les bâtiments proches (part des PV max, rayon en m). */
+  dragonPactHeal: 0.06,
+  dragonPactRadius: 20,
   /** Réserve maximale des deux ressources de Voie (affichage). */
   storage: 1000,
   /** Raid punitif de la Secte X après un Serment au Pacte (s). */
@@ -186,6 +193,9 @@ export interface VoiesState {
   starved?: boolean;
 }
 
+/** Événements et visiteurs en pause (pendant le tutoriel de Maëlis). */
+export const voiesPause = { on: false };
+
 const KEY = "aether-voies-v1";
 const params = new URLSearchParams(window.location.search);
 
@@ -253,6 +263,12 @@ let playerLevel = 1;
 
 export const voies = {
   get state(): VoiesState { return state; },
+  /** Souffle d'un dragon adulte : facteur de dégâts selon la Voie (le Sceau ajoute de la Souillure). */
+  dragonBreath(): number {
+    if (state.voie !== "sceau") return 1;
+    set({ souillure: Math.min(100, state.souillure + VOIES.dragonTaintPerBreath) });
+    return VOIES.dragonSealDamage;
+  },
   /** Niveau du joueur (fourni par le HUD), en attendant l'Hôtel de ville à niveaux. */
   get level() { return playerLevel; },
   set level(n: number) { playerLevel = n; },
@@ -365,7 +381,7 @@ export const voies = {
     const patch: Partial<VoiesState> = {};
     const notes: string[] = [];
     // Événements de début de partie (pas pendant un raid, un à la fois).
-    if (state.voie === "aucune" && !state.pending && !state.sceneOpen && !ctx.raiding && (state.visitors === "absents" || state.visitors === "partent")) {
+    if (!voiesPause.on && state.voie === "aucune" && !state.pending && !state.sceneOpen && !ctx.raiding && (state.visitors === "absents" || state.visitors === "partent")) {
       const next = EVENTS.find(e => !state.choices[e.id]);
       if (next) {
         const left = state.nextEventIn - dt;
@@ -374,7 +390,7 @@ export const voies = {
       }
     }
     // Arrivée des visiteurs : niveau atteint et assez de décisions prises (ou retour après « Pas encore »).
-    if (state.voie === "aucune" && state.visitors === "absents" && !ctx.raiding) {
+    if (!voiesPause.on && state.voie === "aucune" && state.visitors === "absents" && !ctx.raiding) {
       const ready = state.backAtLevel !== undefined
         ? ctx.level >= state.backAtLevel
         : ctx.level >= VOIES.visitorsLevel && this.answered() >= VOIES.visitorsAfterEvents;

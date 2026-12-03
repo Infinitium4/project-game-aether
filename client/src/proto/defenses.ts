@@ -136,7 +136,7 @@ export interface DefenseOptions {
   /** Templiers encore debout sur l'île : la dernière vague n'est gagnée qu'une fois tous abattus. */
   groundEnemies?: () => number;
   /** Fin du raid (victoire ou défaite) : les templiers survivants repartent. */
-  onRaidEnd?: () => void;
+  onRaidEnd?: (victory: boolean) => void;
 }
 
 function findNode(root: TransformNode, suffix: string): TransformNode | undefined {
@@ -270,6 +270,21 @@ export class DefenseSystem {
     this.startRaid();
   }
 
+  /** Raids automatiques (coupés pendant le tutoriel). */
+  autoRaids = true;
+  /** Raid du tutoriel en cours : navire plus fragile. */
+  private gentle = false;
+  /** Tutoriel : un seul navire, en difficulté facile. */
+  raidTutorial() {
+    if (this.raid) return;
+    this.gentle = true;
+    // L'éclaireur arrive du côté du premier canon : le joueur le voit tirer tout de suite.
+    const c = [...this.cannons.values()][0] as unknown as { node?: { position: Vector3 }; root?: { position: Vector3 } } | undefined;
+    const p = c?.node?.position ?? c?.root?.position;
+    const o = this.opt;
+    this.startRaid("facile", [1], p ? Math.atan2(p.x - o.center.x, p.z - o.center.z) : undefined);
+  }
+
   toggleMute() { return this.sfx.toggleMute(); }
 
   update(dt: number) {
@@ -294,7 +309,7 @@ export class DefenseSystem {
   private updateRaid(dt: number) {
     const raid = this.raid;
     if (!raid) {
-      if (!this.raidsEnabled || this.cannons.size === 0 || this.raiders.length > 0) return;
+      if (!this.raidsEnabled || !this.autoRaids || this.cannons.size === 0 || this.raiders.length > 0) return;
       this.raidTimer -= dt;
       if (this.raidTimer <= 0) this.startRaid();
       return;
@@ -323,13 +338,13 @@ export class DefenseSystem {
     if (raid.pause <= 0) this.spawnWave(raid.wave + 1);
   }
 
-  private startRaid() {
-    const level = this.siege?.level ?? "normal";
+  private startRaid(forced?: Difficulty, ships?: number[], angle?: number) {
+    const level = forced ?? this.siege?.level ?? "normal";
     const spec = RAID.difficulty[level];
     const o = this.opt;
-    const a = rnd(0, Math.PI * 2);
+    const a = angle ?? rnd(0, Math.PI * 2);
     const threat = new Vector3(o.center.x + Math.sin(a) * o.islandRadius * 2, o.islandTop + 25, o.center.z + Math.cos(a) * o.islandRadius * 2);
-    this.raid = { level, waves: spec.ships, wave: -1, pause: 0, t: 0, shots: 0, hits: 0, sunk: 0, threat };
+    this.raid = { level, waves: ships ?? spec.ships, wave: -1, pause: 0, t: 0, shots: 0, hits: 0, sunk: 0, threat };
     this.sfx.alarm();
     this.later(2.2, () => this.sfx.warHorn());
     this.siege?.setAlert(true, threat);
@@ -353,10 +368,11 @@ export class DefenseSystem {
     const raid = this.raid;
     if (!raid) return;
     this.raid = undefined;
+    this.gentle = false;
     this.raidTimer = DEFENSE.raidEvery;
     this.siege?.setAlert(false);
     this.opt.onAlert?.(undefined);
-    this.opt.onRaidEnd?.();
+    this.opt.onRaidEnd?.(victory);
     if (victory) this.sfx.fanfare();
     this.opt.onStatus(victory ? "Victoire ! Tous les navires de la Secte X sont coulés." : "Défaite : la Secte X repart. Répare les ruines et renforce tes défenses.");
     this.siege?.showReport({ victory, difficulty: raid.level, waves: raid.wave + 1, sunk: raid.sunk, shots: raid.shots, hits: raid.hits, seconds: raid.t });
@@ -368,7 +384,7 @@ export class DefenseSystem {
     const root = new TransformNode("raid-navire", this.scene);
     const body = new TransformNode("raid-navire-corps", this.scene);
     body.parent = root;
-    const hp = DEFENSE.raiderHp * RAID.difficulty[this.raid?.level ?? "normal"].hp;
+    const hp = DEFENSE.raiderHp * RAID.difficulty[this.raid?.level ?? "normal"].hp * (this.gentle ? 0.4 : 1);
     const raider: Raider = {
       root, body, hp, maxHp: hp, state: "approach", angle, radius: o.islandRadius + DEFENSE.orbitMargin + rnd(-4, 6),
       height: o.islandTop + rnd(7, 14), vel: Vector3.Zero(), heading: 0, flip: 0, sinkT: 0, clips: [],
@@ -570,7 +586,8 @@ export class DefenseSystem {
     } else {
       r.angle += (DEFENSE.raiderSpeed / r.radius) * dt;
       // Abordage : un templier saute du pont de temps en temps.
-      if (o.onLeap && this.raid && !this.raid.ended) {
+      // Pas d'abordage pendant le raid du tutoriel (pas encore de soldats pour repousser les templiers).
+      if (o.onLeap && this.raid && !this.raid.ended && !this.gentle) {
         r.leapCd -= dt;
         const next = r.crew.find(h => h.isEnabled());
         if (next && r.leapCd <= 0) {

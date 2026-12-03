@@ -1,4 +1,6 @@
-:80 {
+# SITE_ADDRESS : nom de domaine en production (HTTPS automatique), « :80 » sinon.
+{$SITE_ADDRESS::80} {
+	encode gzip
 	handle /api/* {
 		reverse_proxy api:8080
 	}

@@ -93,6 +93,26 @@ function protoAssets(): Plugin {
         fs.createReadStream(file).pipe(res);
       });
     },
+    // Build de production : copie les GLB de art/exports dans dist/proto-assets/ et écrit les listes
+    // (__decor.json, __list/<dossier>.json) que le serveur de dev calcule à la volée.
+    writeBundle(options) {
+      if (!root) { this.warn("art/exports introuvable : le jeu de production n'aura pas ses modèles."); return; }
+      const out = path.join(options.dir ?? "dist", "proto-assets");
+      const listDir = path.join(out, "__list");
+      fs.mkdirSync(listDir, { recursive: true });
+      let copied = 0;
+      for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
+        if (!entry.isDirectory()) continue;
+        const files = fs.readdirSync(path.join(root, entry.name))
+          .filter(f => f.endsWith(".glb") && isRealGlb(path.join(root, entry.name, f))).sort();
+        fs.mkdirSync(path.join(out, entry.name), { recursive: true });
+        for (const f of files) { fs.copyFileSync(path.join(root, entry.name, f), path.join(out, entry.name, f)); copied++; }
+        const listing = JSON.stringify(files.map(f => `${entry.name}/${f}`));
+        fs.writeFileSync(path.join(listDir, `${entry.name}.json`), listing);
+        fs.writeFileSync(path.join(out, `__${entry.name}.json`), listing);
+      }
+      this.info?.(`proto-assets : ${copied} modèles copiés`);
+    },
   };
 }
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
-import { BUILDINGS, CREATURES, ISLAND_FILE, islandFileFromUrl, TROOPS, VILLAGERS, type CreatureId, type TroopId } from "./catalog";
+import { BUILD_SECONDS, BUILDINGS, CREATURES, ISLAND_FILE, islandFileFromUrl, TROOPS, VILLAGERS, type CreatureId, type TroopId } from "./catalog";
 import { DefensePanel } from "../hud/DefensePanel";
 import { createBuildScene, type ProtoController } from "./buildScene";
 import { Logger } from "@babylonjs/core/Misc/logger";
@@ -16,9 +16,18 @@ import troupePolice from "../hud/icons/troupe-police.png";
 import { clearSavedIsland, harvestMine, readIsland, saveBuilding, type IslandEconomy } from "./save";
 import { VoiesHud, VOIE_ICONS } from "../hud/VoiesHud";
 import { voies, VOIES, VOIE_INFO } from "./voies";
+import { gemmes } from "./gemmes";
+import { finishTutorial, newGame, partie, progression, tutoEvents, tutorialWanted } from "./progression";
+import { Tutorial, TutorialGuard } from "../hud/Tutorial";
+import { VisitPanel } from "../hud/VisitPanel";
+import { visitId } from "./cloudSave";
+import { levelStats, upgradeCost, upgradeSeconds, BUILDING_MAX } from "./upgrades";
+
+// Nom de la Dragonnerie selon la Voie choisie.
+const DRAGONRY_NAME: Record<string, string | undefined> = { sceau: "Fosse de dressage", pacte: "Sanctuaire des dragons" };
 import "./proto.css";
 
-const TROOP_ICONS: Record<TroopId, string> = { terre: troupeTerre, ciel: troupeCiel, police: troupePolice };
+const TROOP_ICONS: Record<TroopId, string> = { terre: troupeTerre, ciel: troupeCiel, police: troupePolice, templier: troupeTerre, gardien: troupeTerre };
 
 /** Erreurs d'affichage (shaders, chargements) recopiées à l'écran pour pouvoir les signaler. */
 const renderErrors: string[] = [];
@@ -50,20 +59,28 @@ function Prototype() {
   const mutation = useRef(false);
   const revision = useRef(0);
   const [busy, setBusy] = useState(false);
-  const { hud, sceneCallbacks, reset, pay, refund, lacks, busyBuilders, builders } = useAetherHud(BUILDINGS, VILLAGERS.max, economy);
+  const { hud, sceneCallbacks, setLevel, reset, pay, refund, lacks, busyBuilders, builders } = useAetherHud(BUILDINGS, VILLAGERS.max, economy);
   /** Voies d'AEDROMA : Penchant, Serment, Voie jurée (voies.ts). */
   const vs = useSyncExternalStore(voies.subscribe, () => voies.state);
-  useEffect(() => { voies.level = hud.player.level; }, [hud.player.level]);
+  useEffect(() => { voies.level = hud.player.level; progression.noteLevel(hud.player.level); }, [hud.player.level]);
+  /** Tutoriel de départ (une seule fois ; ?tuto=1 pour le rejouer) et bâtiment qu'il autorise. */
+  const [tutoOn, setTutoOn] = useState(tutorialWanted);
+  const [tutoFocus, setTutoFocus] = useState<string>();
   const voieResource = vs.voie === "sceau"
     ? { id: "ether", label: "Éther raffiné", icon: VOIE_ICONS.ether, amount: vs.ether, max: VOIES.storage, canAdd: true }
     : vs.voie === "pacte" ? { id: "seve", label: "Sève d'Aube", icon: VOIE_ICONS.seve, amount: vs.seve, max: VOIES.storage, canAdd: true } : undefined;
+  /** Gemmes (monnaie premium) : gratuites avec le bouton + tant qu'il n'y a pas de boutique payante. */
+  const gems = useSyncExternalStore(gemmes.subscribe, () => gemmes.amount);
+  const gemsResource = { id: "gemmes", label: "Gemmes (gratuites pour l'instant)", icon: HUD_ICONS.gemmes, amount: gems, max: 99999, canAdd: true };
   /** Canon sélectionné (clic dessus) : panneau niveau / Améliorer. */
   const [defenseKey, setDefenseKey] = useState<string>();
+  /** Autre bâtiment sélectionné (clic dessus) : panneau niveau / Améliorer. */
+  const [buildingKey, setBuildingKey] = useState<string>();
   useEffect(() => {
-    if (!defenseKey) return;
+    if (!defenseKey && !buildingKey) return;
     const id = window.setInterval(() => refresh(n => n + 1), 500);
     return () => window.clearInterval(id);
-  }, [defenseKey]);
+  }, [defenseKey, buildingKey]);
   /** Armée (caserne, troupes, file) et menu de la caserne. */
   const [army, setArmy] = useState<TroopSnapshot>();
   const [barracksOpen, setBarracksOpen] = useState(false);
@@ -101,17 +118,29 @@ function Prototype() {
       onReady: () => setReady(true),
       onSelectionChange: setSelected,
       ...sceneCallbacks,
+      onBuildStarted: (key, typeId) => { sceneCallbacks.onBuildStarted(key, typeId); tutoEvents.emit({ kind: "started", typeId }); },
+      onBuildFinished: (key, typeId, top) => { sceneCallbacks.onBuildFinished(key, typeId, top); tutoEvents.emit({ kind: "finished", typeId, top }); },
       onTroops: setArmy,
-      onOpenBarracks: () => { setBarracksOpen(true); setDefenseKey(undefined); setDragonryOpen(false); },
-      onOpenDefense: key => { setDefenseKey(key); setBarracksOpen(false); setDragonryOpen(false); },
+      onOpenBuilding: key => { if (visitId) return; setBuildingKey(key); setDefenseKey(undefined); setBarracksOpen(false); setDragonryOpen(false); },
+      onRaidEnd: victory => tutoEvents.emit({ kind: "raid", victory }),
+      onSurvivors: () => tutoEvents.emit({ kind: "survivors" }),
+      onLevel: (key, typeId, level) => { setLevel(key, typeId, level); tutoEvents.emit({ kind: "level", typeId, level }); },
+      onOpenBarracks: () => { if (visitId) return; setBuildingKey(undefined); setBarracksOpen(true); setDefenseKey(undefined); setDragonryOpen(false); },
+      onOpenDefense: key => { if (visitId) return; setBuildingKey(undefined); setDefenseKey(key); setBarracksOpen(false); setDragonryOpen(false); },
       onCreatures: setBrood,
-      onOpenDragonry: () => { setDragonryOpen(true); setBarracksOpen(false); setDefenseKey(undefined); },
+      onOpenDragonry: () => { if (visitId) return; setDragonryOpen(true); setBarracksOpen(false); setDefenseKey(undefined); },
       // Réparation des ruines après un raid (coût payé sur les réserves du HUD).
       pay: cost => pay(cost),
+      onCoins: n => refund({ pierre: n }),
       onBuildRequest: async (typeId, pose) => {
         if (mutation.current) throw new Error("Une autre action est en cours.");
         // La caserne et la Dragonnerie ne sont pas encore connues du serveur de sauvegarde : elles restent locales.
-        if (!savingRef.current || typeId === "caserne" || typeId === "dragonnerie" || BUILDINGS.find(b => b.id === typeId)?.voie) return undefined;
+        if (!savingRef.current || typeId === "caserne" || typeId === "dragonnerie" || typeId === "extracteur" || BUILDINGS.find(b => b.id === typeId)?.voie) {
+          // Sauvegarde de partie du navigateur : le bâtiment reste après un rechargement.
+          const id = `local-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+          partie.addBuilding({ ...pose, id, buildingId: typeId, readyAt: Date.now() + BUILD_SECONDS * 1000 });
+          return { id, remainingMs: BUILD_SECONDS * 1000 };
+        }
         mutation.current = true;
         revision.current++;
         setBusy(true);
@@ -139,7 +168,13 @@ function Prototype() {
         savingRef.current = saved !== undefined;
         setSaving(saved !== undefined);
         setEconomy(saved?.economy);
-        if (saved?.buildings.length) c.restore(saved.buildings);
+        // Nouvelle partie : l'île du serveur repart vide elle aussi.
+        if (newGame && saved?.buildings.length) { await clearSavedIsland(); saved.buildings = []; }
+        if (abort.signal.aborted) return;
+        // Bâtiments du serveur + bâtiments gardés dans la sauvegarde de partie du navigateur.
+        const local = partie.state.buildings.map(b => ({ ...b, remainingMs: Math.max(0, b.readyAt - Date.now()) }));
+        const all = [...(saved?.buildings ?? []), ...local];
+        if (all.length) c.restore(all);
       })
       .catch(e => { if (!abort.signal.aborted) setError(`Impossible de charger le prototype : ${e?.message ?? e}`); });
     return () => { abort.abort(); controller.current = undefined; };
@@ -177,6 +212,19 @@ function Prototype() {
     if (failed) { refund(info.next.cost); setNotice(failed); return; }
     setNotice(undefined);
   };
+  const upgradeBuilding = (key: string) => {
+    const c = controller.current;
+    const info = c?.buildingInfo(key);
+    if (!c || !info) return;
+    const cost = upgradeCost(info.typeId, info.level + 1);
+    const refused = c.levelRefusal(key)
+      ?? (busyBuilders + c.upgradingCount() >= builders ? "Tous les bâtisseurs sont occupés : attends la fin d'un chantier." : undefined)
+      ?? pay(cost);
+    if (refused) { setNotice(refused); return; }
+    const failed = c.upgradeBuilding(key);
+    if (failed) { refund(cost); setNotice(failed); return; }
+    setNotice(undefined);
+  };
   const cancel = (id: string) => {
     const t = TROOPS.find(x => x.id === id);
     if (!t || !controller.current?.cancelTraining(t.id)) return;
@@ -200,6 +248,7 @@ function Prototype() {
   }, [saving]);
 
   async function collect(key: string) {
+    tutoEvents.emit({ kind: "collect" });
     const mine = economy?.mines.find(item => item.id === key);
     if (!mine) { hud.onCollect(key); return; }
     if (mutation.current || mine.stored === 0) return;
@@ -218,19 +267,23 @@ function Prototype() {
   }
 
   return (
-    <main className="proto" data-voie={vs.voie}>
+    <main className={visitId ? "proto visiting" : "proto"} data-voie={vs.voie}>
       <canvas ref={canvasRef} />
       <GameHud
         {...hud}
         player={{ ...hud.player, name: VOIE_INFO[vs.voie].title }}
-        resources={voieResource ? [...hud.resources, voieResource] : hud.resources}
-        shop={hud.shop.filter(item => { const v = BUILDINGS.find(b => b.id === item.id)?.voie; return !v || v === vs.voie; })}
-        onAddResource={id => (id === "ether" || id === "seve" ? voies.addVoieResource(250) : hud.onAddResource?.(id))}
+        resources={[...hud.resources, gemsResource, ...(voieResource ? [voieResource] : [])]}
+        shop={hud.shop.filter(item => { const v = BUILDINGS.find(b => b.id === item.id)?.voie; return !v || v === vs.voie; })
+          .map(item => item.id === "dragonnerie" && DRAGONRY_NAME[vs.voie] ? { ...item, label: DRAGONRY_NAME[vs.voie]! } : item)
+          .map(item => ({ ...item, locked: (tutoOn && item.id !== tutoFocus ? "Écoute d'abord Maëlis." : undefined)
+            ?? progression.lockReason(item.id, hud.player.level) ?? item.locked }))}
+        onAddResource={id => (id === "gemmes" ? gemmes.add(gemmes.FREE_GIFT) : id === "ether" || id === "seve" ? voies.addVoieResource(250) : hud.onAddResource?.(id))}
         counters={[...hud.counters.slice(0, 1), { id: "batiments", label: "Bâtiments", icon: "", value: String(count.placed) },
           ...hud.counters.slice(1).map(k => k.id === "batisseurs" ? { ...k, value: `${busyBuilders + (controller.current?.upgradingCount() ?? 0)}/${builders}` } : k)]}
         onRaid={() => pressSceneKey("t")}
         onBarracks={army && army.barracks > 0 ? () => setBarracksOpen(o => !o) : undefined}
         barracksBadge={army?.queue.length}
+        dragonryLabel={DRAGONRY_NAME[vs.voie] === "Sanctuaire des dragons" ? "Sanctuaire" : DRAGONRY_NAME[vs.voie] ? "Fosse" : undefined}
         onDragonry={brood && brood.nests > 0 ? () => setDragonryOpen(o => !o) : undefined}
         dragonryBadge={brood?.creatures.filter(b => b.stage !== "adulte").length}
         onToggleSound={() => pressSceneKey("m")}
@@ -253,6 +306,7 @@ function Prototype() {
               setEconomy(previous => previous && { ...previous, mines: [] });
             }
             controller.current?.clearIsland();
+            partie.clearBuildings();
             reset();
             setError("");
           } catch (error) {
@@ -270,7 +324,7 @@ function Prototype() {
           <p>Clique les bulles au-dessus de la ferme, de la mine et du port pour récolter.</p>
           <p><b>Défenses</b> : elles visent et tirent seules sur les navires de la Secte X. <b>Canon</b> : boulets puissants · <b>Tour d'archers</b> : baliste à tir rapide, un soldat de terre y monte · <b>Mortier</b> : obus en cloche, dégâts de zone. <b>T</b> : lancer un raid · <b>M</b> : couper le son.</p>
           <p><b>Canon</b> : clique dessus pour voir son niveau et l'<b>améliorer</b> (10 niveaux : canon de bronze 1-4, tourelle double 5-9, artillerie navale 10).</p>
-          <p><b>Dragonnerie</b> : clique dessus (ou sur le bouton Dragonnerie) pour faire éclore un œuf de dragon rouge ou vert. L'œuf éclot, le bébé grandit dans le nid, puis l'adulte s'envole, fait des rondes et revient sur son perchoir. Pendant un raid, il crache du feu sur les navires.</p>
+          <p><b>Dragonnerie</b> (Fosse de dressage pour le Sceau, Sanctuaire des dragons pour le Pacte) : clique dessus (ou sur le bouton Dragonnerie) pour faire éclore un œuf de dragon rouge ou vert. L'œuf éclot, le bébé grandit dans le nid, puis l'adulte s'envole, fait des rondes et revient sur son perchoir. Pendant un raid, il crache du feu sur les navires.</p>
           <p><b>Voies d'AEDROMA</b> : réponds aux événements (l'œuf, les pillards, la forêt, les écailles) pour faire monter la <b>Faveur de la Secte</b> ou la <b>Confiance des créatures</b>. Au niveau {VOIES.visitorsLevel}, la Voix du Sceau et Maëlis viennent te demander ton <b>Serment</b> (30 dans la jauge de la Voie choisie). Le Sceau produit plus vite mais paie un tribut et pollue ; le Pacte soigne ses bâtiments pendant les raids.</p>
           <p><b>Caserne</b> : clique dessus (ou sur le bouton Caserne) pour former des soldats de terre (patrouilles en escouade), des soldats de mer et d'air (ils servent canons et mortiers) et des gardes du village (rondes).</p>
           {saving !== undefined && <p>{saving
@@ -278,6 +332,31 @@ function Prototype() {
             : "Mode local, sans sauvegarde pour cette session."}</p>}
         </>}
       >
+        {buildingKey && (() => {
+          const c = controller.current;
+          const info = c?.buildingInfo(buildingKey);
+          if (!c || !info) return null;
+          const type = BUILDINGS.find(b => b.id === info.typeId);
+          const label = info.typeId === "dragonnerie" ? DRAGONRY_NAME[vs.voie] ?? type?.label : type?.label;
+          const next = info.level < BUILDING_MAX ? info.level + 1 : undefined;
+          const now = levelStats(info.typeId, info.level), after = next ? levelStats(info.typeId, next) : [];
+          const cost = next ? upgradeCost(info.typeId, next) : {};
+          const busy = busyBuilders + c.upgradingCount() >= builders;
+          return (
+            <DefensePanel
+              title={label ?? "Bâtiment"} icon={HUD_ICONS[info.typeId] ?? HUD_ICONS.maison} level={info.level} max={BUILDING_MAX}
+              name={`Niveau ${info.level} sur ${BUILDING_MAX} · plafond actuel ${info.cap} (Hôtel de ville)`}
+              nextName={next ? `${label} niveau ${next}` : undefined}
+              stats={now.map((s, i) => ({ label: s.label, now: s.value, next: after[i]?.value }))}
+              costs={Object.entries(cost).map(([r, a]) => ({ icon: HUD_ICONS[r], amount: a ?? 0, missing: lacks({ [r]: a }) }))}
+              seconds={next ? upgradeSeconds(next) : undefined}
+              upgrading={info.upgrading}
+              locked={c.levelRefusal(buildingKey) ?? (busy ? "Tous les bâtisseurs sont occupés." : lacks(cost) ? "Pas assez de ressources." : undefined)}
+              onUpgrade={() => upgradeBuilding(buildingKey)}
+              onClose={() => setBuildingKey(undefined)}
+            />
+          );
+        })()}
         {defenseKey && (() => {
           const info = controller.current?.defenseInfo(defenseKey);
           if (!info) return null;
@@ -304,15 +383,27 @@ function Prototype() {
             />
           );
         })()}
-        <VoiesHud
+        {tutoOn && ready && project && (
+          <TutorialGuard onError={() => { setTutoOn(false); setTutoFocus(undefined); setNotice("Le tutoriel a rencontré un problème : il est mis en pause. Recharge la page pour le reprendre."); }}>
+          <Tutorial
+            selectedId={selected}
+            camera={controller.current}
+            onGift={gift => refund(gift)}
+            onFocus={setTutoFocus}
+            onFinish={() => { finishTutorial(); setTutoOn(false); setTutoFocus(undefined); }}
+          />
+          </TutorialGuard>
+        )}
+        <VisitPanel />
+        {!visitId && <VoiesHud
           level={hud.player.level}
           onGain={gain => refund(gain)}
           onSpend={cost => pay(cost)}
           onNotice={text => setNotice(text)}
-        />
+        />}
         {dragonryOpen && brood && brood.nests > 0 && (
           <CreaturesPanel
-            cap={brood.cap} nests={brood.nests}
+            cap={brood.cap} nests={brood.nests} title={DRAGONRY_NAME[vs.voie]}
             cards={CREATURES.map(t => ({
               id: t.id, label: t.label, icon: HUD_ICONS[t.id], role: t.role, hatch: t.hatch, grow: t.grow, count: brood.counts[t.id],
               costs: Object.entries(t.cost).map(([r, n]) => ({ icon: HUD_ICONS[r], amount: n ?? 0, missing: lacks({ [r]: n }) })),
@@ -326,7 +417,7 @@ function Prototype() {
         {barracksOpen && army && army.barracks > 0 && (
           <TroopsPanel
             total={army.total} cap={army.cap} barracks={army.barracks} crewed={army.crewed} cannons={army.cannons} squads={army.squads}
-            cards={TROOPS.map(t => ({
+            cards={TROOPS.filter(t => !t.voie || t.voie === vs.voie).map(t => ({
               id: t.id, label: t.label, icon: TROOP_ICONS[t.id], role: t.role, seconds: t.seconds, count: army.counts[t.id],
               costs: Object.entries(t.cost).map(([r, n]) => ({ icon: HUD_ICONS[r], amount: n ?? 0, missing: lacks({ [r]: n }) })),
               locked: controller.current?.troopRefusal(t.id) ?? (lacks(t.cost) ? "Pas assez de ressources." : undefined),

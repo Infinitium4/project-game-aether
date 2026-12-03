@@ -9,6 +9,8 @@
 // - Un soldat qui prend un canon monte sur la plateforme : il est remplacé par un pantin accroché à
 //   la tourelle (il tourne avec elle) qui vise, met le feu et recharge à chaque tir.
 // Tout est côté client (pas de sauvegarde des troupes pour l'instant).
+import { Color3 } from "@babylonjs/core/Maths/math.color";
+import type { Material } from "@babylonjs/core/Materials/material";
 import type { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
@@ -172,7 +174,19 @@ export class TroopSystem {
   }
 
   async load() {
-    await Promise.all(TROOPS.map(t => this.crowds.get(t.id)!.load(ASSET_ROOT + t.file)));
+    await Promise.all(TROOPS.map(async t => {
+      const c = await this.crowds.get(t.id)!.load(ASSET_ROOT + t.file);
+      // Unité teintée (Gardien du Sanctuaire) : copies des matériaux, pour ne pas toucher le modèle partagé.
+      if (t.tint) for (const m of c.meshes) {
+        if (!m.material) continue;
+        const k = m.material.clone(`${m.material.name}-${t.id}`) as unknown as { albedoColor?: Color3; diffuseColor?: Color3 } | null;
+        if (!k) continue;
+        const tint = new Color3(...t.tint);
+        if (k.albedoColor) k.albedoColor = k.albedoColor.multiply(tint);
+        else if (k.diffuseColor) k.diffuseColor = k.diffuseColor.multiply(tint);
+        m.material = k as unknown as Material;
+      }
+    }));
     this.ready = true;
   }
 
@@ -281,7 +295,7 @@ export class TroopSystem {
     const b = [...this.barracks.values()][Math.floor(Math.random() * Math.max(1, this.barracks.size))];
     const [info] = crowd.spawn(1, b?.exit, [0.3, 2.2]);
     if (!info) return undefined;
-    const s: Soldier = { info, type: id, crowd, hp: SOLDIER_FIGHT.hp, swing: 0 };
+    const s: Soldier = { info, type: id, crowd, hp: TROOPS.find(t => t.id === id)?.hp ?? SOLDIER_FIGHT.hp, swing: 0 };
     this.soldiers.push(s);
     this.byInfo.set(info, s);
     return s;
@@ -580,7 +594,7 @@ export class TroopSystem {
         // Au contact : un coup au rythme du clip « attaquer ».
         if (Math.hypot(foe.pos.x - s.info.pos.x, foe.pos.z - s.info.pos.z) <= SOLDIER_FIGHT.reach) {
           s.swing += dt;
-          if (s.swing >= TEMPLARS.swing) { s.swing = 0; foe.hp -= SOLDIER_FIGHT.damage; }
+          if (s.swing >= TEMPLARS.swing) { s.swing = 0; foe.hp -= TROOPS.find(t => t.id === s.type)?.damage ?? SOLDIER_FIGHT.damage; }
         } else s.swing = Math.min(s.swing, TEMPLARS.swing * 0.5);
         continue;
       }
@@ -642,7 +656,7 @@ export class TroopSystem {
   }
 
   snapshot(): TroopSnapshot {
-    const counts = { terre: 0, ciel: 0, police: 0 } as Record<TroopId, number>;
+    const counts = { terre: 0, ciel: 0, police: 0, templier: 0, gardien: 0 } as Record<TroopId, number>;
     this.soldiers.forEach(s => { counts[s.type]++; });
     let active = 0;
     return {

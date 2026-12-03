@@ -308,6 +308,47 @@ export class DefenseFx {
     }
   }
 
+  // --- Chantiers -----------------------------------------------------------------------------
+  /** Pose d'un chantier : anneau de poussière au sol et nuage qui monte. */
+  buildStart(center: Vector3, radius: number) {
+    for (let i = 0; i < 18; i++) {
+      const a = (i / 18) * Math.PI * 2 + rnd(-0.15, 0.15);
+      const dir = new Vector3(Math.cos(a), 0, Math.sin(a));
+      this.puff({ pos: center.add(dir.scale(radius * 0.8)).add(UP.scale(0.5)), vel: dir.scale(rnd(4, 8)).add(UP.scale(rnd(0.5, 2))),
+        drag: 2.2, size: [1.4, 3.6], life: rnd(1.1, 1.7), color: ["#d9c79b", "#f1e9d6"], alpha: 0.5, delay: rnd(0, 0.08) });
+    }
+    for (let i = 0; i < 6; i++) {
+      this.puff({ pos: jitter(center, radius * 0.4).add(UP.scale(1)), vel: jitter(UP.scale(3), 1.5), drag: 1.2, lift: 0.5,
+        size: [2, 5], life: rnd(1.4, 2.2), color: ["#cbb88f", "#efe8d8"], alpha: 0.35, delay: rnd(0.05, 0.3) });
+    }
+  }
+
+  /** Pendant le chantier : petites bouffées de poussière et copeaux, ici ou là. */
+  buildWork(center: Vector3, radius: number) {
+    const p = center.add(new Vector3(rnd(-radius, radius) * 0.7, rnd(0.5, 3), rnd(-radius, radius) * 0.7));
+    this.puff({ pos: p, vel: jitter(UP.scale(1.2), 1), drag: 1.5, size: [0.6, 1.8], life: rnd(0.7, 1.1),
+      color: ["#d4c29a", "#ece4d2"], alpha: 0.45 });
+    for (let i = 0; i < 3; i++) {
+      this.puff({ pos: p, vel: jitter(UP.scale(rnd(3, 5)), 2.5), lift: -18, size: [0.15, 0.1], life: rnd(0.5, 0.8),
+        color: ["#b07a45", "#6b4a2c"] });
+    }
+  }
+
+  /** Fin de chantier : gerbe d'étincelles dorées, pétales de lumière qui montent, souffle au sol. */
+  buildDone(center: Vector3, radius: number, height: number) {
+    for (let i = 0; i < 28; i++) {
+      const a = rnd(0, Math.PI * 2);
+      const dir = new Vector3(Math.cos(a), 0, Math.sin(a));
+      this.puff({ pos: center.add(UP.scale(height * rnd(0.4, 0.9))), vel: dir.scale(rnd(4, 10)).add(UP.scale(rnd(4, 10))),
+        drag: 1.2, lift: -6, size: [rnd(0.35, 0.6), 0.1], life: rnd(0.9, 1.5), color: ["#fff2b0", "#e6a83a"], additive: true, delay: rnd(0, 0.15) });
+    }
+    for (let i = 0; i < 14; i++) {
+      this.puff({ pos: jitter(center, radius * 0.7).add(UP.scale(rnd(0.5, 2))), vel: jitter(UP.scale(rnd(2, 4)), 0.6), drag: 0.6, lift: 1,
+        size: [0.5, 0.2], life: rnd(1.6, 2.6), color: ["#8fffe0", "#3fd0b4"], additive: true, delay: rnd(0.1, 0.6) });
+    }
+    this.dust(center, radius * 0.9);
+  }
+
   dispose() {
     this.puffs.forEach(p => { p.mat.dispose(); p.mesh.dispose(); });
     this.puffs.length = 0;

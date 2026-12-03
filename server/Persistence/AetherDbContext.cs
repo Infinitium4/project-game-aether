@@ -9,9 +9,16 @@ public sealed class AetherDbContext(DbContextOptions<AetherDbContext> options) :
 
     public DbSet<CrystalWallet> CrystalWallets => Set<CrystalWallet>();
 
+    public DbSet<PlayerSave> Saves => Set<PlayerSave>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<CrystalWallet>().HasKey(wallet => wallet.PlayerId);
+        var save = modelBuilder.Entity<PlayerSave>();
+        save.HasKey(s => s.PlayerId);
+        save.HasIndex(s => s.PublicId).IsUnique();
+        save.HasIndex(s => s.UpdatedAt);
+        save.Property(s => s.Name).HasMaxLength(PlayerSave.MaxNameLength);
         var building = modelBuilder.Entity<IslandBuilding>();
         building.HasKey(b => b.Id);
         building.HasIndex(b => b.PlayerId);

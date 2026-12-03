@@ -1,0 +1,24 @@
+# Production sur la VM : docker compose -f compose.yaml -f compose.prod.yaml up -d --build
+# Variables dans .env (voir .env.example) : POSTGRES_PASSWORD obligatoire, SITE_ADDRESS conseillé.
+services:
+  web:
+    restart: unless-stopped
+    environment:
+      SITE_ADDRESS: "${SITE_ADDRESS:-:80}"
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy-data:/data
+      - caddy-config:/config
+  api:
+    restart: unless-stopped
+    environment:
+      ConnectionStrings__Aether: "Host=db;Database=aether;Username=aether;Password=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD manquant dans .env};Timeout=3"
+  db:
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD manquant dans .env}"
+volumes:
+  caddy-data:
+  caddy-config:

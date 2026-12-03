@@ -350,6 +350,21 @@ export class SiegeSystem {
     }
   }
 
+  /** Soin ciblé (dragons du Pacte) : bâtiments abîmés à moins de `radius` m (à plat) ; renvoie leurs positions. */
+  healNear(at: Vector3, radius: number, share: number): Vector3[] {
+    const out: Vector3[] = [];
+    for (const t of this.targets.values()) {
+      if (t.ruined || t.hp >= t.max) continue;
+      const dx = t.node.position.x - at.x, dz = t.node.position.z - at.z;
+      if (dx * dx + dz * dz > radius * radius) continue;
+      t.hp = Math.min(t.max, t.hp + t.max * share);
+      if (t.hp >= t.max) this.restoreMaterials(t);
+      else this.darken(t);
+      out.push(t.node.position);
+    }
+    return out;
+  }
+
   /** Après le raid : les bâtiments abîmés (non détruits) se réparent seuls, doucement. */
   heal(dt: number) {
     for (const t of this.targets.values()) {

@@ -12,6 +12,9 @@ export const MERCHANTS = {
   file: "marchands/dirigeable-marchand.glb",
   /** Première visite après le chargement, puis délai entre deux visites (s). */
   firstVisit: 35,
+  /** Pièces de la vente automatique à chaque visite : sans port aérien / avec port. */
+  sale: 150,
+  saleWithPort: 400,
   every: [150, 220] as [number, number],
   /** Temps passé en vol stationnaire près du port (s). */
   stay: [40, 60] as [number, number],
@@ -43,6 +46,8 @@ export interface MerchantOptions {
   /** Vrai pendant un raid de la Secte X. */
   raiding: () => boolean;
   onStatus: (text: string) => void;
+  /** Vente automatique quand le dirigeable repart sans fuir (avec ou sans port aérien). */
+  onSale?: (withPort: boolean) => void;
 }
 
 interface Visit {
@@ -70,7 +75,12 @@ export class MerchantAirship {
   useModel(container: AssetContainer) { this.model = container; }
 
   /** Pour les essais : fait venir le dirigeable tout de suite. */
-  callNow() { if (!this.visit) this.wait = 0; }
+  callNow(rush = false) { if (!this.visit) { this.wait = 0; this.rush = rush; } }
+  /** Arrivée accélérée (tutoriel). */
+  private rush = false;
+
+  /** Point où le dirigeable se tient en vol stationnaire (undefined s'il n'est pas là). */
+  get hoverPoint() { return this.visit?.hoverAt; }
 
   get state() { return this.visit?.state ?? "absent"; }
 
@@ -107,7 +117,7 @@ export class MerchantAirship {
     const path = [from, at.add(out.scale(160)).add(new Vector3(0, 30, 0)), at.add(side.scale(-40)).add(new Vector3(0, 4, 0)), at.clone()];
     root.position.copyFrom(from);
     const heading = Math.atan2(side.x, side.z);
-    this.visit = { root, body, clips: inst.animationGroups, state: "arriving", path, t: 0, duration: bezierLength(path) / MERCHANTS.speed, stay: rand(...MERCHANTS.stay), hoverAt: at, heading };
+    this.visit = { root, body, clips: inst.animationGroups, state: "arriving", path, t: 0, duration: bezierLength(path) / (MERCHANTS.speed * (this.rush ? 3 : 1)), stay: rand(...MERCHANTS.stay), hoverAt: at, heading };
     this.opt.onStatus(`Un dirigeable marchand arrive ${where}.`);
   }
 
@@ -137,6 +147,7 @@ export class MerchantAirship {
       if (v.stay <= 0 || this.opt.raiding()) {
         this.leave(v);
         if (this.opt.raiding()) this.opt.onStatus("Le dirigeable marchand s'enfuit devant la Secte X !");
+        else this.opt.onSale?.(!!this.opt.port());
       }
       v.root.position.copyFrom(v.hoverAt);
       v.body.position.y = Math.sin(this.time * 0.7) * 0.6;

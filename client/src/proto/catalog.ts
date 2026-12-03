@@ -18,6 +18,8 @@ export interface BuildingType {
 export const BUILDINGS: BuildingType[] = [
   { id: "maison", label: "Maison", file: "batiments/maison.glb", siteFile: "batiments/maison-chantier.glb", color: "#5fc9b0", slotRadius: 5, cells: 4 },
   { id: "ferme", label: "Ferme", file: "batiments/ferme.glb", siteFile: "batiments/ferme-chantier.glb", color: "#d9b85c", slotRadius: 9, cells: 6 },
+  // Extracteur d'élixir : commun à toutes les Voies (tools/art/build_extracteur.py).
+  { id: "extracteur", label: "Extracteur d'élixir", file: "batiments/extracteur.glb", siteFile: "batiments/extracteur-chantier.glb", color: "#e43fb0", slotRadius: 4, cells: 3 },
   { id: "mine-de-cristal", label: "Mine de cristal", file: "batiments/mine-de-cristal.glb", siteFile: "batiments/mine-de-cristal-chantier.glb", color: "#a98be0", slotRadius: 8, cells: 7 },
   // Port aérien : art/exports/port/port.glb (modèle provisoire dans le code s'il manque).
   // Ses points d'amarrage sont les nœuds DOCK_01, DOCK_02… du modèle.
@@ -103,7 +105,7 @@ export const DRAGONRY = {
   raidRange: 170,
 };
 
-export type TroopId = "terre" | "ciel" | "police";
+export type TroopId = "terre" | "ciel" | "police" | "templier" | "gardien";
 
 export interface TroopType {
   id: TroopId;
@@ -116,6 +118,13 @@ export interface TroopType {
   seconds: number;
   /** Rôle affiché dans le menu de la caserne. */
   role: string;
+  /** Unité réservée à une Voie (Sceau ou Pacte) : formée seulement après le Serment. */
+  voie?: "sceau" | "pacte";
+  /** Combat : points de vie et dégâts par coup (sinon SOLDIER_FIGHT). */
+  hp?: number;
+  damage?: number;
+  /** Teinte multipliée sur les couleurs du modèle (ex. armure de jade). */
+  tint?: [number, number, number];
 }
 
 /** Troupes formées à la caserne (valeurs de départ, à équilibrer). */
@@ -126,6 +135,13 @@ export const TROOPS: TroopType[] = [
     role: "Aéronaute. Sert les canons (tir 2,5 fois plus rapide), sinon garde le port." },
   { id: "police", label: "Garde du village", file: "personnages/soldat-police.glb", cost: { bois: 40, pierre: 20 }, seconds: 7,
     role: "Matraque et lanterne. Fait la ronde à deux entre les maisons du village." },
+  // Unités des Voies : modèles déjà là (templier de la Secte X, soldat de terre teinté de jade).
+  { id: "templier", label: "Templier d'élite", file: "personnages/templier-secte-x.glb", cost: { pierre: 80, cristaux: 60 }, seconds: 14,
+    voie: "sceau", hp: 10, damage: 2,
+    role: "Voie du Sceau. Prêté par la Secte X : frappe deux fois plus fort qu'un soldat. Patrouille à deux." },
+  { id: "gardien", label: "Gardien du Sanctuaire", file: "personnages/soldat-terre.glb", cost: { bois: 90, cristaux: 40 }, seconds: 14,
+    voie: "pacte", hp: 16, tint: [0.55, 1.0, 0.6],
+    role: "Voie du Pacte. Armure de jade bénie par la Sève : encaisse presque trois fois plus de coups. Patrouille à deux." },
 ];
 
 export const ARMY = {
@@ -134,7 +150,7 @@ export const ARMY = {
   /** Formations en attente au plus (toutes casernes confondues). */
   queueMax: 6,
   /** Taille des escouades : soldats de terre, aéronautes en garde, gardes du village. */
-  squad: { terre: 3, ciel: 2, police: 2 } as Record<TroopId, number>,
+  squad: { terre: 3, ciel: 2, police: 2, templier: 2, gardien: 2 } as Record<TroopId, number>,
   /** Un canon sans servant tire plus lentement (multiplie le temps de rechargement). */
   uncrewedReload: 2.5,
 };
@@ -214,7 +230,7 @@ export const RAID = {
   spread: 3.5,
   /** Points de vie des bâtiments et défenses. */
   buildingHp: {
-    "maison": 60, "ferme": 80, "mine-de-cristal": 90, "hotel-de-ville": 160, "caserne": 110,
+    "maison": 60, "ferme": 80, "extracteur": 60, "mine-de-cristal": 90, "hotel-de-ville": 160, "caserne": 110,
     "canon": 70, "tour-archers": 60, "mortier": 75, "dragonnerie": 120,
   } as Record<string, number>,
   /** Part du coût de construction payée pour réparer une ruine. */

@@ -125,9 +125,13 @@ export function createVoiesScene(scene: Scene, o: VoiesSceneOptions) {
   let voie: Voie = voies.state.voie;
   let visitors = voies.state.visitors;
   let tickClock = 0;
+  let pitClock = 0;
   let smokeClock = 0;
   let pollenClock = 0;
   let workClock = 0;
+  let pumpTime = 0, bubbleClock = 0;
+  /** Balancier de la pompe de chaque Extracteur (null si le modèle n'en a pas). */
+  const pumps = new WeakMap<TransformNode, TransformNode | null>();
   /** Points des nœuds FUMEE_n / SEVE d'un bâtiment (mis en cache par nœud). */
   const spotCache = new WeakMap<TransformNode, Vector3[]>();
   function spotsOf(node: TransformNode, re: RegExp) {
@@ -154,18 +158,28 @@ export function createVoiesScene(scene: Scene, o: VoiesSceneOptions) {
   };
 
   // --- Caserne aux couleurs de la Voie (copies teintées des matériaux, sans nouveau modèle) ---------
-  const TINT: Record<Voie, { albedo: Color3; emissive: Color3 } | undefined> = {
-    aucune: undefined,
-    sceau: { albedo: new Color3(0.62, 0.5, 0.6), emissive: new Color3(0.12, 0.0, 0.05) },
-    pacte: { albedo: new Color3(0.88, 1.0, 0.82), emissive: new Color3(0.02, 0.07, 0.03) },
+  // Caserne et Dragonnerie : la Dragonnerie devient Fosse de dressage (Sceau, fer et braise) ou Sanctuaire des dragons (Pacte, jade et or).
+  type Tint = { albedo: Color3; emissive: Color3 } | undefined;
+  const TINTS: Record<string, Record<Voie, Tint>> = {
+    caserne: {
+      aucune: undefined,
+      sceau: { albedo: new Color3(0.62, 0.5, 0.6), emissive: new Color3(0.12, 0.0, 0.05) },
+      pacte: { albedo: new Color3(0.88, 1.0, 0.82), emissive: new Color3(0.02, 0.07, 0.03) },
+    },
+    dragonnerie: {
+      aucune: undefined,
+      sceau: { albedo: new Color3(0.5, 0.42, 0.46), emissive: new Color3(0.16, 0.03, 0.0) },
+      pacte: { albedo: new Color3(0.85, 1.0, 0.8), emissive: new Color3(0.06, 0.07, 0.01) },
+    },
   };
   const tinted = new WeakMap<TransformNode, Voie>();
   const originals = new WeakMap<object, Material>();
-  function tintBarracks() {
+  function tintVoieBuildings() {
     for (const b of o.buildings()) {
-      if (b.kind !== "caserne" || (tinted.get(b.node) ?? "aucune") === voie) continue;
+      const set = TINTS[b.kind];
+      if (!set || (tinted.get(b.node) ?? "aucune") === voie) continue;
       tinted.set(b.node, voie);
-      const t = TINT[voie];
+      const t = set[voie];
       for (const m of b.node.getChildMeshes(false)) {
         const orig = originals.get(m) ?? m.material;
         if (!orig) continue;
@@ -411,6 +425,28 @@ export function createVoiesScene(scene: Scene, o: VoiesSceneOptions) {
         }
       }
     }
+    // Extracteurs d'élixir (toutes les Voies) : le balancier de la pompe oscille, bulles roses au sommet.
+    pumpTime += dt;
+    for (const b of o.buildings()) {
+      if (b.kind !== "extracteur") continue;
+      let arm = pumps.get(b.node);
+      if (arm === undefined) {
+        arm = b.node.getChildTransformNodes(false).find(n => /BALANCIER$/.test(n.name)) ?? null;
+        if (arm) arm.rotationQuaternion = null;
+        pumps.set(b.node, arm);
+      }
+      if (arm) arm.rotation.z = Math.sin(pumpTime * 2.2 + b.node.position.x) * 0.22;
+    }
+    bubbleClock -= dt;
+    if (bubbleClock <= 0) {
+      bubbleClock = 0.5;
+      for (const b of o.buildings()) {
+        if (b.kind !== "extracteur") continue;
+        const p = spotsOf(b.node, /ELIXIR$/)[0];
+        o.fx.puff({ pos: p.add(new Vector3(rand(-0.2, 0.2), 0, rand(-0.2, 0.2))), vel: new Vector3(rand(-0.3, 0.3), rand(1, 1.8), rand(-0.3, 0.3)),
+          size: [0.35, 0.1], life: rand(1.2, 1.8), color: ["#ffb8ec", "#e43fb0"], additive: true });
+      }
+    }
     // Bâtiments des Voies : fumée pourpre des cheminées de la Fonderie, lueurs d'or au bassin de l'Arbre.
     workClock -= dt;
     if (workClock <= 0) {
@@ -430,6 +466,21 @@ export function createVoiesScene(scene: Scene, o: VoiesSceneOptions) {
         }
       }
     }
+    // Dragonnerie selon la Voie : braises et fumée sombre de la Fosse, lucioles d'or du Sanctuaire.
+    pitClock -= dt;
+    if (pitClock <= 0 && s.voie !== "aucune") {
+      pitClock = 0.45;
+      for (const b of o.buildings()) {
+        if (b.kind !== "dragonnerie") continue;
+        const p = b.node.position.add(new Vector3(rand(-3.5, 3.5), rand(0.5, 2), rand(-3.5, 3.5)));
+        if (s.voie === "sceau") {
+          o.fx.puff({ pos: p, vel: new Vector3(rand(-0.5, 0.5), rand(1.5, 3), rand(-0.5, 0.5)), lift: 0.4, drag: 0.4, size: [0.8, 3], life: rand(2, 3), color: ["#2a1a1e", "#5a4a50"], alpha: 0.45 });
+          if (Math.random() < 0.6) o.fx.puff({ pos: p, vel: new Vector3(rand(-1, 1), rand(2, 4), rand(-1, 1)), drag: 1, size: [0.25, 0.08], life: 1.1, color: ["#ff8a3a", "#a01a10"], additive: true });
+        } else {
+          o.fx.puff({ pos: p.add(new Vector3(0, rand(1, 4), 0)), vel: new Vector3(rand(-0.6, 0.6), rand(0.3, 0.9), rand(-0.6, 0.6)), size: [0.3, 0.12], life: rand(2, 3), color: ["#fff0a0", "#a8f0c0"], additive: true });
+        }
+      }
+    }
     if (s.voie === "pacte" && o.raiding()) {
       // La Sève d'Aube soigne les bâtiments pendant le raid.
       o.heal(dt * VOIES.regenDuringRaid * voies.regenFactor());
@@ -446,7 +497,7 @@ export function createVoiesScene(scene: Scene, o: VoiesSceneOptions) {
     // Une fois par seconde : jauges, ressources, événements, arrivées.
     tickClock += dt;
     if (tickClock >= 1) {
-      tintBarracks();
+      tintVoieBuildings();
       const list = o.buildings();
       const count = (k: string) => list.filter(b => b.kind === k).length;
       // La Fonderie raffine les cristaux : 1 cristal par seconde et par Fonderie, sinon elle s'arrête.

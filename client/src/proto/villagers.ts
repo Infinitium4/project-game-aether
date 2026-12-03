@@ -226,6 +226,7 @@ export class VillagerCrowd {
 
   async load(file: string) {
     this.template = await LoadAssetContainerAsync(file, this.scene);
+    return this.template;
   }
 
   get count() {

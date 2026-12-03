@@ -54,6 +54,8 @@ export interface GameHudProps {
   barracksBadge?: number;
   /** Bouton « Dragonnerie » (élevage des créatures), affiché quand une Dragonnerie existe. */
   onDragonry?: () => void;
+  /** Nom du bouton Dragonnerie (change selon la Voie). */
+  dragonryLabel?: string;
   /** Petit nombre sur le bouton Dragonnerie (œufs et bébés en cours d'élevage). */
   dragonryBadge?: number;
   /** Panneaux supplémentaires du jeu (menu de la caserne), affichés dans le HUD. */
@@ -181,7 +183,7 @@ export function GameHud(p: GameHudProps) {
         )}
         {p.onDragonry && (
           <span className="ah-badged">
-            <RoundButton icon="star" label="Dragonnerie" onClick={p.onDragonry} />
+            <RoundButton icon="star" label={p.dragonryLabel ?? "Dragonnerie"} onClick={p.onDragonry} />
             {!!p.dragonryBadge && <b className="ah-pip">{p.dragonryBadge}</b>}
           </span>
         )}

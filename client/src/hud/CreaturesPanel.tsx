@@ -25,6 +25,8 @@ export interface CreaturesPanelProps {
   nests: number;
   onHatch: (id: string) => void;
   onClose: () => void;
+  /** Nom selon la Voie : Fosse de dressage (Sceau), Sanctuaire des dragons (Pacte). */
+  title?: string;
 }
 
 const fmt = (n: number) => Math.floor(n).toLocaleString("fr-FR").replace(/\s/g, " ");
@@ -37,7 +39,7 @@ export function CreaturesPanel(p: CreaturesPanelProps) {
       <div className="ah-backdrop" onClick={p.onClose} />
       <section className="ah-shop-panel ah-troops ah-creatures" aria-label="Dragonnerie">
         <header>
-          <h2 className="ah-outline">Dragonnerie · Élevage</h2>
+          <h2 className="ah-outline">{p.title ?? "Dragonnerie"} · Élevage</h2>
           <button className="ah-close" aria-label="Fermer" onClick={p.onClose}><Icon name="close" /></button>
         </header>
         <div className="ah-army">
